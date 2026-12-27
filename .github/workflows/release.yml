@@ -24,7 +24,7 @@ jobs:
 
       - name: 试装
         shell: bash
-        run: node 打包/试装.mjs out/Kokomi-AI-Quota-Setup-v$(tr -d '\r\n' < version.txt).exe
+        run: node 打包/试装.mjs out/Kokomi-AI-Quota-Setup-v$(tr -d '\r\n' < version.txt).exe --widget
 
       - name: 发布
         shell: bash
