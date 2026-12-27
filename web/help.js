@@ -2,7 +2,7 @@
 import { h, api, toast, tokens, clock, SOURCES } from './ui.js';
 
 const QQ = '3790172438';
-const REPO = 'kokomichanchan/Kokomi-AI-Quota';
+const HOMES = [['GitHub', 'https://github.com/kokomichanchan/Kokomi-AI-Quota'], ['Gitee(国内)', 'https://gitee.com/kokomichan/Kokomi-AI-Quota']];
 const day = (at) => { const d = new Date(at); return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock(at)}`; };
 const act = (fn) => async () => { try { await fn(); } catch (e) { toast(e.message); } };
 const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -45,7 +45,7 @@ function about(state, save, reload) {
     u.installed && row('有新版时', { silent: '后台下载、核对校验码,没人用的时候换上,不弹窗。换不成会退回原来那版', ask: '页面右上角和托盘会提醒,点了才更新', off: '不联网查,想更新时自己点「检查更新」' }[u.mode],
       h('div', { class: 'seg', role: 'group', 'aria-label': '有新版时' }, modes.map(([v, t]) => h('button', { type: 'button', class: v === u.mode ? 'on' : '', 'aria-pressed': String(v === u.mode), onclick: () => v !== u.mode && save({ update: v }) }, t)))),
     row('反馈', '遇到问题、有建议都可以说,加好友时备注「扣扣米额度表」', h('span', {}, 'QQ ', h('b', {}, QQ)), h('button', { class: 'btn small', onclick: () => copy(QQ) }, '复制')),
-    row('主页', '', link('GitHub', `https://github.com/${REPO}`)),
+    row('主页', '', HOMES.map(([name, url]) => link(name, url))),
     row('许可', '本工具按 GPL-3.0 开源,免费使用', link('许可全文', '/licenses')),
     h('p', { class: 'muted' }, '任务栏嵌入的办法来自 OpenTokenUsage(MIT);token 单价来自 LiteLLM 的公开价目表(MIT)。各家的名字和图标归各家所有,本工具和它们没有隶属关系。'));
 }
