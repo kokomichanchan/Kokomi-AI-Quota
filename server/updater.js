@@ -20,10 +20,14 @@ const LOG = path.join(DATA_DIR, 'update.log');
 
 // 测试用:换成本机的假发布页。只认本机地址
 const FAKE = /^http:\/\/127\.0\.0\.1:\d+$/.exec(process.env.AIQ_UPDATE_FROM || '')?.[0];
+// 国内多半连不上 GitHub,按系统时区认,先问 Gitee
+export const inChina = (zone) => /^(?:Asia\/(?:Shanghai|Urumqi|Chongqing|Harbin|Kashgar)|PRC)$/.test(zone || '');
+const HOME = inChina(Intl.DateTimeFormat().resolvedOptions().timeZone) ? 'Gitee' : 'GitHub';
 const SOURCES = [
   { name: 'GitHub', api: `${FAKE || 'https://api.github.com'}/repos/${REPO.github}/releases/latest`, page: `https://github.com/${REPO.github}/releases` },
-  { name: 'Gitee', api: `${FAKE || 'https://gitee.com'}/api/v5/repos/${REPO.gitee}/releases/latest`, page: `https://gitee.com/${REPO.gitee}/releases` },
-];
+  { name: 'Gitee', api: `${FAKE || 'https://gitee.com'}/api/v5/repos/${REPO.gitee}/releases/latest`, page: `https://gitee.com/${REPO.gitee}/releases`,
+    spare: `${FAKE ? `${FAKE}/Gitee` : `https://gitee.com/${REPO.gitee}/releases`}/latest`, read: fromGiteePage },
+].sort((a, b) => (b.name === HOME) - (a.name === HOME));
 export const PAGE = SOURCES[0].page;
 const fileUrl = (source, tag, name) => `${FAKE ? `${FAKE}/${source.name}` : source.page}/download/${tag}/${name}`;
 const HURRY = FAKE ? Number(process.env.AIQ_UPDATE_EVERY) || 0 : 0; // 测试时不等那么久
@@ -42,12 +46,27 @@ function shaInNotes(notes, name) {
   return line ? /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/i.exec(line)[0].toLowerCase() : '';
 }
 
-/** 一个来源上的最新版;还没发布过返回 null,连不上就抛错 */
-async function latestFrom(source) {
-  const res = await fetch(source.api, { headers: { 'User-Agent': 'Kokomi-AI-Quota', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+/** Gitee 发布页自己用的数据,换成和接口一样的写法 */
+function fromGiteePage(data) {
+  const { tag, release } = data?.release || {};
+  return { tag_name: tag?.name, body: release?.description, assets: (release?.attach_files || []).map((f) => ({ name: f.name })) };
+}
+
+async function ask(url, waitMs) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'Kokomi-AI-Quota', Accept: 'application/json' }, signal: AbortSignal.timeout(waitMs) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const release = await res.json().catch(() => { throw new Error('返回的内容看不懂'); });
+  return res.json().catch(() => { throw new Error('返回的内容看不懂'); });
+}
+
+/** 一个来源上的最新版;还没发布过返回 null,连不上就抛错 */
+async function latestFrom(source, waitMs) {
+  let release;
+  try { release = await ask(source.api, waitMs); } catch (e) {
+    if (!source.spare || !/^HTTP|看不懂/.test(e.message)) throw e;
+    release = await ask(source.spare, waitMs); // Gitee 的接口按 IP 限次数,常常 403;发布页不限
+    release &&= source.read(release);
+  }
   if (release === null) return null;
   const tag = String(release.tag_name || '');
   const version = /^v(\d+\.\d{2})$/.exec(tag)?.[1];
@@ -61,15 +80,16 @@ async function latestFrom(source) {
 
 export async function findLatest() {
   const failures = [];
-  let nothing = false;
+  let best = null;
   for (const source of SOURCES) {
     try {
-      const found = await latestFrom(source);
-      if (found) return found;
-      nothing = true;
+      const found = await latestFrom(source, best ? 5000 : 12000);
+      if (found && (!best || compareVersions(found.version, best.version) > 0)) best = found;
     } catch (e) { failures.push(`${source.name} ${e.name === 'TimeoutError' ? '超时' : e.cause?.code || e.message}`); }
+    // GitHub 最先发布,它说了算;Gitee 可能还没传过去,没有更新的就再看一眼 GitHub
+    if (best && (source.name === 'GitHub' || compareVersions(best.version, VERSION) > 0)) break;
   }
-  if (nothing && !failures.length) return null;
+  if (best || !failures.length) return best;
   throw new Error(`查不到新版本:${failures.join(',')}`);
 }
 
