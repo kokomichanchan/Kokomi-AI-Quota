@@ -11,7 +11,8 @@ const ROAMING = process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming');
 export function cleanEnv(extra = {}) {
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (/^(CLAUDE|ANTHROPIC)/i.test(k)) continue;
+    // PSModulePath:从新版 PowerShell 里启动时带着它的模块路径,Windows 自带的 PowerShell 会因此连基本命令都找不到
+    if (/^(CLAUDE|ANTHROPIC|PSModulePath$)/i.test(k)) continue;
     env[k] = v;
   }
   return { ...env, ...extra };
@@ -120,7 +121,7 @@ export function writeLoginScript({ id, title, bin, args = [], env = {}, tips = [
 export function openLoginTerminal(command) {
   const file = writeLoginScript(command);
   spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"start "" powershell -NoProfile -ExecutionPolicy Bypass -File "${file}""`], {
-    detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
+    detached: true, stdio: 'ignore', windowsVerbatimArguments: true, env: { ...process.env, PSModulePath: undefined },
   }).unref();
 }
 
