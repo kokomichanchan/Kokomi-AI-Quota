@@ -114,7 +114,7 @@ const WATCHER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 's
 export const openWeb = (account, onClose, current) => signIn(profileOf(account.id), pageUrl(), onClose, (child) => {
   if (process.platform !== 'win32' || !child.pid) return;
   const watcher = spawn('powershell.exe', ['-NoProfile', '-NoLogo', '-ExecutionPolicy', 'RemoteSigned', '-File', WATCHER, '-ProcessId', String(child.pid), '-Names', SIGNED_IN.join('|'),
-    ...['ok', 'other', 'fail'].includes(current) ? ['-Switch'] : []], { windowsHide: true, stdio: 'ignore' });
+    ...['ok', 'other', 'fail'].includes(current) ? ['-Switch'] : []], { windowsHide: true, stdio: 'ignore', env: { ...process.env, PSModulePath: undefined } });
   watcher.on('error', () => {});
   watcher.unref();
   child.on('exit', () => watcher.kill());
