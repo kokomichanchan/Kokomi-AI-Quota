@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>扣扣米 AI 额度表</title>
+<link rel="icon" href="icon.ico" sizes="any">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="icon.png" alt=""><span>扣扣米 AI 额度表</span></div>
+  <nav>
+    <button data-tab="quota" title="快捷键 1">额度</button>
+    <button data-tab="stats" title="快捷键 2">消耗统计</button>
+    <button data-tab="accounts" title="快捷键 3">账号</button>
+    <button data-tab="settings" title="快捷键 4">设置</button>
+    <button data-tab="help" title="快捷键 5">帮助</button>
+  </nav>
+  <div class="actions">
+    <span id="scanState" class="muted"></span>
+    <button id="newer" class="btn small" hidden></button>
+    <span id="alive" class="alive" role="status"><i></i><span>正在连接…</span></span>
+    <button id="hideNames" class="btn toggle" title="把账号名、邮箱和 Key 尾号换掉,方便截图。再点一下恢复">隐藏账号</button>
+    <button id="refreshAll" class="btn" title="快捷键 R"><span class="spinner" aria-hidden="true">⟳</span> 全部刷新</button>
+    <button id="toggleWidget" class="btn toggle" hidden title="在桌面上常驻显示额度">悬浮窗</button>
+  </div>
+</header>
+<main id="view"></main>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
