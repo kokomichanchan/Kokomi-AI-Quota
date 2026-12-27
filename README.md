@@ -6,7 +6,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 </p>
 
 <p align="center">
-<a href="https://github.com/kokomichanchan/Kokomi-AI-Quota/releases/latest"><b>⬇ 下载安装包</b></a>
+<a href="https://github.com/kokomichanchan/Kokomi-AI-Quota/releases/latest"><b>⬇ 下载安装包（GitHub）</b></a> · <a href="https://gitee.com/kokomichan/Kokomi-AI-Quota/releases"><b>⬇ 下载安装包（Gitee 国内镜像）</b></a>
 </p>
 
 <p align="center">免费 · <a href="LICENSE">开源（GPL-3.0）</a> · Windows 10 / 11 · 数据只在你自己的电脑上</p>
@@ -76,7 +76,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 
 ## 下载安装
 
-1. 到 [Releases 页](https://github.com/kokomichanchan/Kokomi-AI-Quota/releases/latest)下载 `Kokomi-AI-Quota-Setup-v版本号.exe`。
+1. 到 [GitHub](https://github.com/kokomichanchan/Kokomi-AI-Quota/releases/latest) 或 [Gitee](https://gitee.com/kokomichan/Kokomi-AI-Quota/releases)（国内用这个）下载 `Kokomi-AI-Quota-Setup-v版本号.exe`。
 2. 双击安装。运行需要的东西都在安装包里，不用另外装 Node.js。
 3. Windows 弹出「已保护你的电脑」时，点「更多信息」→「仍要运行」。这是因为程序没有购买数字签名，Windows 不认识它。
 
@@ -84,7 +84,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 
 ## 自动更新
 
-有新版时会在后台下载，等你没在用的时候换上；换不成会自动退回原来的版本。在「帮助」→「关于」里可以改成只提醒，或者关掉。
+有新版时会在后台下载，等你没在用的时候换上；换不成会自动退回原来的版本。国内先从 Gitee 下载，别处先从 GitHub 下载，一个连不上就换另一个。在「帮助」→「关于」里可以改成只提醒，或者关掉。
 
 ## 隐私
 
