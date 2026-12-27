@@ -8,6 +8,7 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { cleanEnv } from '../server/exec.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
@@ -87,7 +88,7 @@ function compile(out, sources, title, resources = []) {
 
 // ---------- 装配 ----------
 const release = ['release.json', Buffer.from(JSON.stringify({ version: VERSION, node: NEEDS_NODE }))];
-const signed = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$s = Get-AuthenticodeSignature -LiteralPath '${process.execPath}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`], { encoding: 'utf8' }).stdout.trim();
+const signed = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$s = Get-AuthenticodeSignature -LiteralPath '${process.execPath}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`], { env: cleanEnv(), encoding: 'utf8' }).stdout.trim();
 if (!/^Valid\|CN=OpenJS Foundation/.test(signed)) throw new Error(`运行环境的签名不对:${signed}`);
 fs.mkdirSync(OUT, { recursive: true });
 const update = path.join(OUT, `Kokomi-AI-Quota-Update-v${VERSION}.zip`);
