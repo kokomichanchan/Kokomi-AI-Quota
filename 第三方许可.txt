@@ -1,0 +1,62 @@
+本工具用到或参考了下面这些项目,按它们的许可要求附上说明。
+
+== Node.js ==
+安装包自带未经修改的官方 node.exe(OpenJS Foundation 签名),用来运行本工具。
+Node.js 按 MIT 许可发布,里面还包含 V8、OpenSSL、ICU、libuv、SQLite 等项目,各有自己的许可。
+完整许可全文:https://github.com/nodejs/node/blob/v26.13.1/LICENSE
+
+Copyright Node.js contributors. All rights reserved.
+Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+== OpenTokenUsage ==
+https://github.com/poweruserz/OpenTokenUsage
+任务栏嵌入和找空位的办法、判断会话是否在运行的办法参考自这个项目(MIT 许可)。
+
+MIT License
+
+Copyright (c) 2026 Robin Ebers
+Copyright (c) 2026 PowerUserZ
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+== LiteLLM ==
+https://github.com/BerriAI/litellm
+运行时从它的公开价目表(model_prices_and_context_window.json,MIT 许可)读取模型单价,不包含在安装包里。
+
+== 名字和图标 ==
+Claude、Codex、OpenAI、Antigravity、Gemini、DeepSeek、NovelAI、Takoma 等名字和图标归各自的公司所有,
+这里只用来标明账号属于哪家。本工具和这些公司没有隶属或合作关系。
