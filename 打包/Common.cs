@@ -7,6 +7,8 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -125,20 +127,53 @@ internal static class Common
     }
 
     // ---------- 快捷方式 ----------
-    private static object Call(object o, string name, BindingFlags kind, params object[] args) { return o.GetType().InvokeMember(name, kind, null, o, args); }
-    private static object Link(string file)
+    // 不用 WScript.Shell:它只认系统语言里有的字,英文版 Windows 上中文文件名会失败
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
     {
-        object shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        return Call(shell, "CreateShortcut", BindingFlags.InvokeMethod, file);
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder dir, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int show);
+        void SetShowCmd(int show);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string file, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+    /// <summary>快捷方式要在 STA 线程里弄,安装是在后台线程里跑的</summary>
+    private static void WithLink(Action<IShellLinkW> work)
+    {
+        Exception error = null;
+        var thread = new Thread(delegate()
+        {
+            try { work((IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046")))); }
+            catch (Exception e) { error = e; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error != null) throw new Exception("没能建快捷方式:" + error.Message, error);
     }
     public static void WriteLink(string file, string exe)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        object link = Link(file);
-        Call(link, "TargetPath", BindingFlags.SetProperty, exe);
-        Call(link, "WorkingDirectory", BindingFlags.SetProperty, Path.GetDirectoryName(exe));
-        Call(link, "Description", BindingFlags.SetProperty, AppName);
-        Call(link, "Save", BindingFlags.InvokeMethod);
+        WithLink(delegate(IShellLinkW link)
+        {
+            link.SetPath(exe);
+            link.SetWorkingDirectory(Path.GetDirectoryName(exe));
+            link.SetDescription(AppName);
+            ((IPersistFile)link).Save(file, true);
+        });
     }
     /// <summary>只删指向这个文件夹的那个快捷方式</summary>
     public static void DropLink(string file, string root)
@@ -146,7 +181,14 @@ internal static class Common
         try
         {
             if (!File.Exists(file)) return;
-            string target = (string)Call(Link(file), "TargetPath", BindingFlags.GetProperty);
+            string target = "";
+            WithLink(delegate(IShellLinkW link)
+            {
+                ((IPersistFile)link).Load(file, 0);
+                var path = new StringBuilder(1024);
+                link.GetPath(path, path.Capacity, IntPtr.Zero, 4); // 4:原样给,不去找它还在不在
+                target = path.ToString();
+            });
             if (target.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) File.Delete(file);
         }
         catch { }
