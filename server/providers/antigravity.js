@@ -10,6 +10,19 @@ function isolatedEnv(dir) {
   return { USERPROFILE: dir, HOME: dir, AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '1' };
 }
 
+/** agy 没给出额度时,它的话是什么意思 */
+export function troubleOf(said, timedOut = false) {
+  const text = said.replace(/https?:\/\/\S+/g, ''); // 网址里也有 signin 之类的字,不能拿来判断
+  if (/verify your account/i.test(text)) {
+    const link = /https:\/\/accounts\.google\.com\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+/.exec(said)?.[0] || ''; // 只认 Google 自己的登录网站
+    return Object.assign(new ProviderError('verify', '登录没掉,但 Google 要你先验证这个账号,验证完就能查了'), { link });
+  }
+  if (/not eligible/i.test(text)) return new ProviderError('unavailable', '这个 Google 账号现在用不了 Antigravity');
+  if (/sign ?in|log ?in|unauthenticated|expired/i.test(text)) return new ProviderError('signed_out', '未登录或登录已过期');
+  if (/429|quota exceeded|too many/i.test(text)) return new ProviderError('rate_limited', '查询被限流,稍后自动重试');
+  return new ProviderError('unavailable', timedOut ? 'agy 响应超时(可能正在自动更新)' : (text.trim().split('\n')[0] || 'agy 没有返回数据').slice(0, 160));
+}
+
 export default {
   type: 'antigravity',
   name: 'Antigravity',
@@ -29,12 +42,7 @@ export default {
     const start = res.stdout.indexOf('{');
     if (start >= 0) { try { out = JSON.parse(res.stdout.slice(start)); } catch {} }
     const groups = out?.command?.data?.groups;
-    if (!Array.isArray(groups)) {
-      const text = `${res.stdout} ${res.stderr}`;
-      if (/sign ?in|log ?in|unauthenticated|expired/i.test(text)) throw new ProviderError('signed_out', '未登录或登录已过期');
-      if (/429|quota exceeded|too many/i.test(text)) throw new ProviderError('rate_limited', '查询被限流,稍后自动重试');
-      throw new ProviderError('unavailable', res.timedOut ? 'agy 响应超时(可能正在自动更新)' : (text.trim().split('\n')[0] || 'agy 没有返回数据').slice(0, 160));
-    }
+    if (!Array.isArray(groups)) throw troubleOf(`${res.stdout} ${res.stderr}`, res.timedOut);
     const windows = [];
     for (const group of groups) {
       const name = /claude|gpt/i.test(group.name) ? 'Claude/GPT' : /^gemini models$/i.test(group.name) ? 'Gemini' : group.name;

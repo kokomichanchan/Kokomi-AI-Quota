@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 
 export class ProviderError extends Error {
-  /** code: signed_out | rate_limited | not_installed | bad_key | no_key | unavailable */
+  /** code: signed_out | verify(登着,但平台要本人去验证账号,link 是验证页)| rate_limited | not_installed | bad_key | no_key | unavailable */
   constructor(code, message) {
     super(message);
     this.code = code;
