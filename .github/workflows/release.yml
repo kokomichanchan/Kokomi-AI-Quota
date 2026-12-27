@@ -1,0 +1,36 @@
+# 发布新版:在 Actions 页手动点「Run workflow」才会跑。
+# 版本号取自 version.txt,改了什么取自 docs/更新内容.md。做好安装包先真的装一遍、启动、再卸掉,没问题才发布。
+name: 发布
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      - name: 打包
+        run: node 打包/pack.mjs out
+
+      - name: 试装
+        shell: bash
+        run: node 打包/试装.mjs out/Kokomi-AI-Quota-Setup-v$(tr -d '\r\n' < version.txt).exe
+
+      - name: 发布
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(tr -d '\r\n' < version.txt)
+          gh release create "v$version" --target "$GITHUB_SHA" --title "扣扣米 AI 额度表 v$version" --notes-file "out/发布说明_v$version.md" \
+            "out/Kokomi-AI-Quota-Setup-v$version.exe" "out/Kokomi-AI-Quota-Update-v$version.zip"
