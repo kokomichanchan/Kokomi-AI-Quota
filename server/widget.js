@@ -356,18 +356,10 @@ export async function setAutostart(settings, on) {
   if (!on) {
     fs.rmSync(shortcut(), { force: true });
   } else {
-    const script = [
-      '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AIQ_LNK)',
-      ...INSTALL ? ['$s.TargetPath = $env:AIQ_EXE', "$s.Arguments = '--background'"] : [
-        '$s.TargetPath = $env:AIQ_PS',
-        `$s.Arguments = '-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "' + $env:AIQ_SCRIPT + '" -Node "' + $env:AIQ_NODE + '"'`,
-        '$s.WindowStyle = 7',
-      ],
-      '$s.WorkingDirectory = $env:AIQ_ROOT',
-      '$s.Save()',
-    ].join('; ');
-    const result = await run(POWERSHELL, ['-NoProfile', '-Command', script], {
-      env: cleanEnv({ AIQ_LNK: shortcut(), AIQ_PS: POWERSHELL, AIQ_SCRIPT: path.join(HERE, 'autostart.ps1'), AIQ_NODE: process.execPath, AIQ_ROOT: PLACE, AIQ_EXE: INSTALL?.launcher || '' }),
+    const [target, args, show] = INSTALL ? [INSTALL.launcher, '--background', 1]
+      : [POWERSHELL, `-NoProfile -ExecutionPolicy RemoteSigned -WindowStyle Hidden -File "${path.join(HERE, 'autostart.ps1')}" -Node "${process.execPath}"`, 7];
+    const result = await run(POWERSHELL, ['-NoProfile', '-NoLogo', '-STA', '-ExecutionPolicy', 'RemoteSigned', '-File', path.join(HERE, 'link.ps1')], {
+      env: cleanEnv({ AIQ_LNK: shortcut(), AIQ_TARGET: target, AIQ_ARGS: args, AIQ_ROOT: PLACE, AIQ_SHOW: String(show) }),
       timeoutMs: 30000,
     });
     if (!autostartEnabled()) throw new Error(`没能创建开机启动项:${result.stderr.trim().slice(0, 200) || result.code}`);
