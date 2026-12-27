@@ -138,7 +138,8 @@ export class Activity {
       for (const name of names(dir)) {
         if (!/\.db(-wal)?$/.test(name)) continue;
         const s = stat(path.join(dir, name));
-        if (s && now - s.mtimeMs < AG_BUSY) busy.add(name.replace(/-wal$/, ''));
+        // 空的 -wal 只说明会话被打开过(它会一下子打开全部旧会话),在干活的才往里写
+        if (s?.size && now - s.mtimeMs < AG_BUSY) busy.add(name.replace(/-wal$/, ''));
       }
     }
     return busy.size;

@@ -125,7 +125,7 @@ export class QuotaManager {
     } catch (e) {
       s.failures = (s.failures || 0) + 1;
       const code = e.code && typeof e.code === 'string' && /^[a-z_]+$/.test(e.code) ? e.code : 'unavailable';
-      s.error = { code, message: e.message, at: Date.now() };
+      s.error = { code, message: e.message, at: Date.now(), ...e.link && { link: e.link } };
       if (s.asked) s.flop = { at: Date.now(), text: code === 'rate_limited' ? '限流中' : '刷新失败', detail: e.message };
       const now = Date.now();
       if (code === 'rate_limited') {
@@ -133,7 +133,7 @@ export class QuotaManager {
         // 接口说了要等多久:到时间单独补查一次。又被拒,或者没说要等多久,就等下一轮大家一起查
         const told = e.waitSeconds ? now + (Math.min(e.waitSeconds, 3600) + 30) * 1000 : 0;
         s.nextAt = told && s.failures === 1 ? told : Math.max(told, this.rhythm.nextAt, now + 60e3);
-      } else if (['signed_out', 'not_installed', 'bad_key', 'no_key'].includes(code)) s.nextAt = Math.max(this.rhythm.nextAt, now + 60e3);
+      } else if (['signed_out', 'verify', 'not_installed', 'bad_key', 'no_key'].includes(code)) s.nextAt = Math.max(this.rhythm.nextAt, now + 60e3);
       else s.nextAt = now + Math.min(1.5 * 2 ** (s.failures - 1), 30) * 60e3;
       if (e.retryAfter) s.nextAt = Math.max(s.nextAt, now + e.retryAfter * 60e3);
       if (code === 'rate_limited') {

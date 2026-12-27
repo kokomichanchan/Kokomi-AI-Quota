@@ -134,7 +134,7 @@ function stripOf(settings, accounts) {
   const line = (...parts) => parts.filter(Boolean).join(' · ');
   const items = accounts.filter((a) => !w.stripSkip?.includes(a.id)).map((a) => {
     const cells = a.pair?.every((c) => c.bar !== null) ? a.pair : a.rows.filter((r) => r.bar !== null && r.bar === a.bar).slice(0, 1);
-    const single = { text: a.value === '未登录' ? '—' : a.value, level: a.level }; // 余额,或者什么都没有
+    const single = { text: ['未登录', '待验证'].includes(a.value) ? '—' : a.value, level: a.level }; // 余额,或者什么都没有
     return {
       id: a.id, color: a.color, logo: a.logo, logoPath: a.logoPath, logoColor: a.logoColor,
       dim: !!(a.when || a.note), // 数据是旧的或者没有
@@ -183,12 +183,14 @@ export function widgetModel(settings, view, now = Date.now()) {
       ? `${tight.label} ${value(tight)}` : '';
     const total = totalOf(a.windows);
     const signedOut = a.error && ['signed_out', 'no_key', 'bad_key'].includes(a.error.code);
+    const verify = a.error?.code === 'verify';
     // 平时只在标题那里说一次多久前刷新的;这一轮没查成的账号,数据比别家旧,单独标出来
     const when = a.error && a.fetchedAt ? agoShort(a.fetchedAt, now) : '';
-    const shown = head ? head.value : balance ? money(balance.amount, balance.currency) : signedOut ? '未登录' : '—';
+    const shown = head ? head.value : balance ? money(balance.amount, balance.currency) : signedOut ? '未登录' : verify ? '待验证' : '—';
     let note = '';
     let age = ''; // 数据多旧,展开账号才显示
     if (signedOut) note = a.canLogin ? '需要重新登录' : 'Key 不可用';
+    else if (verify) note = 'Google 要你验证账号';
     else if (staleOf(a, now)) age = `数据是 ${ago(a.fetchedAt, now)}的`;
     else if (a.error && !a.fetchedAt) note = a.error.message;
     return {
@@ -203,7 +205,7 @@ export function widgetModel(settings, view, now = Date.now()) {
       value: shown,
       total: total ? value(total) : shown, // 托盘提示里写的
       openValue: purse ? money(balance.amount, balance.currency) : '',
-      level: head ? head.level : signedOut ? 'warn' : balance ? balanceLevel(balance) : 'ok',
+      level: head ? head.level : signedOut || verify ? 'warn' : balance ? balanceLevel(balance) : 'ok',
       bar: head ? head.bar : null,
       pace: head ? head.pace : null,
       sub: head ? [head.label, head.sub].filter(Boolean).join(' · ') : !balance ? '' : balance.track ? spendText(balance) : balance.label,
