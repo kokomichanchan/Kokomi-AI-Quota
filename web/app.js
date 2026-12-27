@@ -107,8 +107,9 @@ function errorNotice(a) {
   const e = a.error;
   const needLogin = e.code === 'signed_out' && a.canLogin;
   const stale = a.fetchedAt ? `,下面是 ${ago(a.fetchedAt)}的数据` : '';
-  return h('div', { class: `notice ${needLogin || e.code === 'bad_key' ? 'bad' : ''}` },
+  return h('div', { class: `notice ${needLogin || ['bad_key', 'verify'].includes(e.code) ? 'bad' : ''}` },
     h('span', {}, `${e.message}${stale}`),
+    e.link && h('a', { class: 'btn small primary', href: e.link, target: '_blank', rel: 'noopener noreferrer' }, '去验证'),
     needLogin ? h('button', { class: 'btn small primary', onclick: () => login(a.id) }, '登录')
       : h('button', { class: 'btn small', onclick: () => refresh(a.id) }, '重试'));
 }
