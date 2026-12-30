@@ -52,6 +52,13 @@ export class Rhythm {
     this.#save();
   }
 
+  /** 先前当成限流的,其实是登录失效:白放慢的还回来 */
+  forgive(now = Date.now()) {
+    Object.assign(this, { extra: 0, calm: 0, hit: false, hits: [] });
+    this.nextAt = Math.min(this.nextAt, now + this.every * 60e3);
+    this.#save();
+  }
+
   view() { return { base: this.base, every: this.every, nextAt: this.nextAt }; }
 
   #save() {

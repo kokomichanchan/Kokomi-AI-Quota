@@ -128,6 +128,10 @@ export class QuotaManager {
       s.error = { code, message: e.message, at: Date.now(), ...e.link && { link: e.link } };
       if (s.asked) s.flop = { at: Date.now(), text: code === 'rate_limited' ? '限流中' : '刷新失败', detail: e.message };
       const now = Date.now();
+      if (code === 'signed_out') {
+        const holds = this.app.db.prepare('SELECT account_id id FROM holds').all();
+        if (holds.length && holds.every((h) => h.id === account.id)) this.rhythm.forgive(now);
+      }
       if (code === 'rate_limited') {
         this.rhythm.limited(now);
         // 接口说了要等多久:到时间单独补查一次。又被拒,或者没说要等多久,就等下一轮大家一起查
