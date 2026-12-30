@@ -109,7 +109,7 @@ async function askUsage(bin, account, env) {
   let debug = '';
   try { debug = fs.readFileSync(log, 'utf8'); } catch {}
   try { fs.rmSync(log, { force: true }); } catch {}
-  return { ...res, refusal: parseRefusal(debug) };
+  return { ...res, refusal: parseRefusal(debug), lost: lostLogin(debug) };
 }
 
 /** 调试日志里的拒绝:{ status, waitSeconds };没有被拒返回 null */
@@ -119,6 +119,12 @@ export function parseRefusal(debug) {
   const wait = /not asking again for (\d+)s/.exec(debug)?.[1];
   return { status: Number(status), waitSeconds: wait ? Number(wait) : null };
 }
+
+/**
+ * 登录失效了没有。auth status 只看本机存着登录就说登着,而额度接口碰到失效的登录回的也是 429,
+ * 看着和限流一样;要看日志里续期是不是被官网退回、别的接口是不是都回 401
+ */
+export const lostLogin = (debug) => /oauth\/token,\s*status=40[01]\b/.test(debug) && /(?:HTTP|status code|fetch failed:?) \(?401\b/i.test(debug);
 
 function envFor(account) {
   const dir = account.fields?.configDir;
@@ -157,6 +163,7 @@ export default {
     if (!out) throw new ProviderError('unavailable', res.timedOut ? '查询超时' : (res.stderr.trim().split('\n')[0] || 'claude 没有返回结果').slice(0, 160));
     const parsed = parseUsageText(out.result || '');
     if (!parsed.windows.length) {
+      if (res.lost) throw new ProviderError('signed_out', '登录失效了,官网不再续期,要重新登录一次');
       const { status, waitSeconds } = res.refusal || {};
       if (status === 429) throw Object.assign(new ProviderError('rate_limited', 'Claude 的额度查询接口限流了(429),不影响正常使用'), { waitSeconds });
       if (status) throw new ProviderError('unavailable', `Claude 没给出额度数据(HTTP ${status})`);
