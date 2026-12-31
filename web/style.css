@@ -110,6 +110,13 @@ body.moving, body.moving * { cursor: grabbing !important; user-select: none; }
 .chip.run::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--go); }
 .chip.run.waiting { --go: var(--warn); }
 .chip.plan { border-color: var(--ink2); border-radius: 5px; color: var(--ink); font-weight: 600; }
+.chip.boost { border-color: transparent; border-radius: 5px; padding: 0 6px; margin-left: 4px; color: #1d1300; background: #ffc53d; font-weight: 700; }
+.resets { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--c, var(--ink2)) 9%, transparent); font-size: .929rem; display: grid; gap: 2px; }
+.resets .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.resets .line b { font-variant-numeric: tabular-nums; }
+.resets .good { color: var(--good, #2ea043); }
+.resets .said a { margin-left: 6px; color: var(--ink2); text-underline-offset: 2px; }
+.resets .said a:hover { color: var(--ink); }
 .chip.scale { border-color: transparent; border-radius: 5px; padding: 0 6px; margin-left: 4px; color: var(--ink); background: color-mix(in srgb, var(--c, var(--ink2)) 32%, transparent); font-weight: 700; font-variant-numeric: tabular-nums; }
 .avatar img, .avatar .mono { width: 1.65rem; height: 1.65rem; }
 .avatar .mono { background: var(--ink); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
@@ -291,7 +298,7 @@ details.panel[open] > summary { margin-bottom: 10px; }
 
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--grid); }
 .row-tags { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.row-tags .chip.scale { margin-left: 0; }
+.row-tags .chip.scale, .row-tags .chip.boost { margin-left: 0; }
 .row-acts { display: flex; gap: 6px; justify-content: flex-end; margin-left: auto; }
 /* 够宽时每一项各占一列,上下对齐 */
 @media (min-width: 900px) {

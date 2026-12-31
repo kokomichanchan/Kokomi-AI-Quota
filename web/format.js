@@ -147,6 +147,20 @@ export function titleOf(label, plan, scale) {
 /** 指着倍率时的说明:带 x 的是用量倍数,不带的是月费(ChatGPT Pro 100 / 200 / 500) */
 export const scaleHint = (scale) => (/x$/i.test(scale) ? `每周用量是 Pro 的 ${parseFloat(scale)} 倍` : `每月 $${scale} 的那一档`);
 
+/** 官方限时加倍的小标签:双倍 / 3 倍 */
+export const boostText = (b) => (b.times === 2 ? '双倍' : `${b.times} 倍`);
+
+/** Tibo 的原话。他在美国西岸,说的今天、明天不是这里的 */
+export const saidText = (r) => (r.text ? `「${r.text}」${/[今明后]天|今晚|tonight|today|tomorrow/i.test(r.text) ? '(美国时间)' : ''}` : '');
+
+/** Codex 预告的下一次重置大概什么时候:说了准点写准点,没说的写网站推测的那一段,都没有就是“时间没说” */
+export function comingText(next, now = Date.now()) {
+  if (next.due) return clock(next.due, now);
+  if (!next.from || !next.to) return '时间没说';
+  const [from, to] = [clock(next.from, now), clock(next.to, now)];
+  return `约 ${from} – ${from.split(' ')[0] === to.split(' ')[0] ? to.split(' ')[1] : to}`;
+}
+
 const LOGOS = { claude: 'claude.svg', codex: 'codex.svg', antigravity: 'antigravity.png', gemini: 'gemini.png', deepseek: 'deepseek.svg', moonshot: 'kimi.svg', kimicode: 'kimi.svg', zhipu: 'zai.svg', minimax: 'minimax.svg', openrouter: 'openrouter.png', novelai: 'novelai.svg', takoma: 'takoma.png' };
 const BLACK_LOGOS = new Set(['codex.svg', 'kimi.svg', 'zai.svg', 'novelai.svg']); // 本身是黑色的,跟着文字颜色走,深色底上才看得见
 
