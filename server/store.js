@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS = {
   notify: true,
   maskEmail: false, // 截图分享时可以打开
   autoPrices: true, // 每天从 GitHub 下载一次公开价目表
+  codexResets: true, // 加了 Codex 账号时,从 tibosay.com 看有没有临时重置的消息
   notifyAt: 90,
   theme: 'auto',
   barColors: { ...BRAND }, // 额度条颜色 { 平台: '#rrggbb' };没写的就是默认蓝。快用完时的黄和红不受影响

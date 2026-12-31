@@ -299,6 +299,8 @@ export class QuotaManager {
         billPage: provider?.billPage || '',
         plan: tier?.plan || null,
         scale: tier?.scale || null, // 同名档位的倍率:Claude Max 5x、ChatGPT Pro 200、Google Ultra 20x
+        boost: snap?.boost && snap.boost.from <= Date.now() && Date.now() < snap.boost.to ? snap.boost : null, // 官方限时加倍:{ times, from, to }
+        resets: this.app.resets?.view(a) || null, // Codex 的临时重置
         email: (this.app.config.settings.maskEmail ? maskId(snap?.identity?.email) : snap?.identity?.email) || null,
         windows: inOrder(snap?.windows || []).map((w) => ({ ...w, exhaustAt: this.#forecast(a.id, w) })),
         balances: (snap?.balances || []).map((b) => (b.track ? { ...b, spend: this.#spend(a.id, b) } : b)),

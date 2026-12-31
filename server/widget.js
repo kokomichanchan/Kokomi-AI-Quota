@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR, HOME } from './store.js';
 import { ROOT, INSTALL, widgetPrint } from './place.js';
 import { cleanEnv, run } from './exec.js';
-import { tokens, usd, money, amountText, duration, ago, agoShort, paceOf, severityOf, mainOf, tightestOf, staleOf, logoOf, titleOf, balanceLevel, spanOf, spendText, spendCells, rateText } from '../web/format.js';
+import { tokens, usd, money, amountText, duration, ago, agoShort, paceOf, severityOf, mainOf, tightestOf, staleOf, logoOf, titleOf, balanceLevel, spanOf, spendText, spendCells, rateText, clock, boostText, comingText, saidText } from '../web/format.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ICON = path.join(ROOT, 'web', 'icon.png');
@@ -20,7 +20,7 @@ export let INSTANCE = randomUUID().slice(0, 8);
 const LEVELS = { ok: 0, warn: 1, crit: 2 };
 const LABELS = {
   open: '打开主界面', settings: '设置', refresh: '立即刷新', show: '显示悬浮窗', topmost: '悬浮窗置顶', expand: '全部展开',
-  home: '悬浮窗归位', up: '上移', down: '下移', tray: '托盘图标和提醒', strip: '任务栏额度', autostart: '开机自动启动', quit: '退出整个工具', alerts: '额度提醒',
+  home: '悬浮窗归位', up: '上移', down: '下移', tray: '托盘图标和提醒', strip: '任务栏额度', autostart: '开机自动启动', restart: '重启整个工具', quit: '退出整个工具', alerts: '额度提醒',
 };
 
 // 和 web/index.html 的 <title> 一样:靠它认出已经打开的主页面窗口
@@ -152,6 +152,15 @@ function stripOf(settings, accounts) {
   return { show: !!w.strip, side: w.stripSide === 'left' ? 'left' : 'right', items };
 }
 
+/** Codex 展开后最下面:预告的下一次、上一次临时重置 */
+function resetRows({ last, next, never }, now) {
+  const line = (label, value, sub) => ({ label, value, level: 'ok', bar: null, pace: null, sub });
+  return [
+    next && line('预告重置', comingText(next, now), never ? '前几次这个号都没收到' : `Tibo:${saidText(next)}`),
+    line(last.banked ? '上次送重置券' : '上次临时重置', clock(last.at, now), last.got ? '这个号收到了' : last.got === false && !(next && never) ? '这个号没收到' : ''),
+  ].filter(Boolean);
+}
+
 export function widgetModel(settings, view, now = Date.now()) {
   const remaining = settings.display === 'remaining';
   const percent = (w) => (remaining ? 100 - w.usedPercent : w.usedPercent);
@@ -201,6 +210,7 @@ export function widgetModel(settings, view, now = Date.now()) {
       barColor: settings.barColors?.[a.provider] || '', // 空 = 跟皮肤(默认蓝)
       plan: a.plan || '',
       scale: a.scale || '',
+      boost: a.boost ? boostText(a.boost) : '',
       ...logoParts(a.logo || a.provider),
       value: shown,
       total: total ? value(total) : shown, // 托盘提示里写的
@@ -212,6 +222,7 @@ export function widgetModel(settings, view, now = Date.now()) {
       pair,
       aside: anlas ? tight.detail || '' : '', // 收起时放在名字那一行的右边:约多少张
       extra,
+      news: a.resets?.next && !a.resets.never ? `预告重置 ${comingText(a.resets.next, now)}` : '', // 收起时单独一行,有预告才有
       activity: a.activity || null,
       note,
       age: when ? '' : age,
@@ -221,6 +232,8 @@ export function widgetModel(settings, view, now = Date.now()) {
       rows: [
         ...a.windows.map((w) => ({ ...row(w), sub: subWithRate(w) })),
         ...purse ? balanceRows(a) : a.balances.map((b) => ({ label: b.label, value: amountText(b), mark: markOf(b), level: balanceLevel(b), bar: null, pace: null, sub: b.detail || spendText(b) })),
+        ...a.boost ? [{ label: `${boostText(a.boost)}额度`, value: `还有 ${duration(a.boost.to - now)}`, level: 'ok', bar: null, pace: null, sub: '' }] : [],
+        ...a.resets ? resetRows(a.resets, now) : [],
       ],
     };
   });
@@ -307,6 +320,13 @@ export function stopWidget() {
 }
 
 process.on('exit', stopWidget);
+
+/** 重启前等悬浮窗自己收拾好退出(直接结束它,任务栏会留下一个假的托盘图标);卡住了没反应就结束它 */
+export async function widgetGone(ms) {
+  const pid = child?.pid;
+  for (const end = Date.now() + ms; pid && running(pid) && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 30));
+  stopWidget();
+}
 
 /** 更新前交出悬浮窗:让它继续开着,把进程号和暗号告诉新版 */
 export function handOverWidget() {

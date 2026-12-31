@@ -25,7 +25,9 @@ import { ROOT, VERSION, INSTALL, pagePrint } from './place.js';
 import { discover, findOnThisPc, addFound } from './finder.js';
 import { addAccount, updateAccount, removeAccount } from './accounts.js';
 import { Activity } from './activity.js';
-import { INSTANCE, WIDGET_TITLE, widgetModel, widgetState, noteStrip, wantsWidget, startWidget, stopWidget, autostartEnabled, setAutostart, syncAutostart, focusMainWindow, handOverWidget, adoptWidget } from './widget.js';
+import { ResetNews } from './resets.js';
+import { INSTANCE, WIDGET_TITLE, widgetModel, widgetState, noteStrip, wantsWidget, startWidget, stopWidget, autostartEnabled, setAutostart, syncAutostart, focusMainWindow, handOverWidget, adoptWidget, widgetGone } from './widget.js';
+import { launch, takeOver } from './relay.js';
 
 const APP_ID = 'koukoumi-ai-quota';
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -33,19 +35,7 @@ const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
 const wantOpen = process.argv.includes('--open');
 const PAGE_PRINT = pagePrint();
 
-/** 更新时新版先启动到这里候着,等旧版让位(见 swap.js)。返回旧版交过来的端口和悬浮窗 */
-async function takeOver() {
-  if (!process.env.AIQ_HANDOVER || !process.send) return null;
-  delete process.env.AIQ_HANDOVER;
-  const given = await new Promise((resolve) => {
-    process.once('message', resolve);
-    process.once('disconnect', () => process.exit(1)); // 监工没了,别自己跑起来
-    process.send('ready');
-  });
-  process.removeAllListeners('disconnect');
-  process.disconnect();
-  return given;
-}
+// 更新和重启时,新的进程先启动到这里候着,等旧的让位
 const given = await takeOver();
 
 ensureDirs();
@@ -58,6 +48,7 @@ app.scanner = new Scanner(app);
 app.activity = new Activity(app);
 app.bills = new BillInbox(app);
 app.updater = new Updater(app);
+app.resets = new ResetNews(app);
 if (!config.settings.machineId) {
   config.settings.machineId = randomUUID().slice(0, 8);
   saveConfig(config);
@@ -93,6 +84,34 @@ const send = (res, status, body, type = 'application/json') => {
 
 const STARTED = Date.now();
 
+let restarting = false;
+let leaving = false; // 要走了:悬浮窗下次来问时暗号对不上,会自己收拾好退出
+/** 重启:先把新的叫起来候着,起得来才让位;起不来就报错,这边照常运行 */
+async function restart() {
+  if (restarting) return;
+  if (app.updater.busy === 'swap') throw new Error('正在换新版,换好会自己重新启动');
+  restarting = true;
+  const next = launch(process.argv[1], process.cwd());
+  try {
+    await next.ready;
+  } catch (e) {
+    restarting = false;
+    if (!next.child.died) next.child.kill();
+    throw new Error(`没能重启:${e.message}。现在这个还在照常运行`);
+  }
+  setTimeout(async () => { // 先让页面收到回话
+    leaving = true;
+    bump();
+    await widgetGone(3000);
+    const leave = () => { try { app.db.close(); } catch {} process.exit(0); };
+    next.child.once('disconnect', leave); // 它收到了
+    setTimeout(leave, 3000);
+    server.close();
+    server.closeAllConnections();
+    next.child.send({ port, after: process.pid });
+  }, 50);
+}
+
 async function readBody(req, limit = 100000) {
   let text = '';
   for await (const chunk of req) {
@@ -125,7 +144,7 @@ async function api(req, res, url) {
       if (res.destroyed) return;
       res.setHeader('X-Rev', revision);
       const model = widgetModel(config.settings, app.quota.view());
-      return send(res, 200, { token: INSTANCE, autostart: autostartEnabled(), ...model, alerts: [...model.alerts, ...app.updater.alerts()] });
+      return send(res, 200, { token: leaving ? 'bye' : INSTANCE, autostart: autostartEnabled(), ...model, alerts: [...model.alerts, ...app.resets.alerts(), ...app.updater.alerts()] });
     }
     if (pathname === '/api/stats') {
       const q = url.searchParams;
@@ -168,6 +187,7 @@ async function api(req, res, url) {
       if (!body.id && app.quota.held(id)) app.quota.skip(id);
       else app.quota.refresh(id, { manual: true });
     }
+    if (config.accounts.some((a) => a.provider === 'codex' && ids.includes(a.id))) app.resets.check(true).catch(() => {});
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/open' && method === 'POST') {
@@ -259,6 +279,7 @@ async function api(req, res, url) {
     if (typeof body.notify === 'boolean') s.notify = body.notify;
     if (typeof body.maskEmail === 'boolean') s.maskEmail = body.maskEmail;
     if (typeof body.autoPrices === 'boolean') s.autoPrices = body.autoPrices;
+    if (typeof body.codexResets === 'boolean') s.codexResets = body.codexResets;
     if (['silent', 'ask', 'off'].includes(body.update)) s.update = body.update;
     if (body.welcome === false) s.welcome = false;
     if (body.notifyAt >= 50 && body.notifyAt <= 100) s.notifyAt = Number(body.notifyAt);
@@ -313,6 +334,11 @@ async function api(req, res, url) {
     if (body.widget) wantsWidget(s) ? startWidget(port) : stopWidget();
     if (rescan) app.scanner.run();
     if ('autoPrices' in body) updatePrices();
+    if (body.codexResets) app.resets.check(true).catch(() => {});
+    return send(res, 200, { ok: true });
+  }
+  if (pathname === '/api/restart' && method === 'POST') {
+    await restart();
     return send(res, 200, { ok: true });
   }
   if (pathname === '/api/quit' && method === 'POST') {
@@ -393,6 +419,7 @@ server.on('listening', () => {
   app.scanner.run();
   setInterval(() => app.scanner.run(), 5 * 60e3);
   app.bills.start();
+  app.resets.start();
   updatePrices();
   setInterval(updatePrices, 6 * 3600e3);
   // 上次退出时网页登录窗口还开着:等它关了就去读,不用等到下一轮刷新

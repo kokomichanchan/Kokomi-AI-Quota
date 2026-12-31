@@ -4,8 +4,9 @@
 //   3. 新版能正常应答才算换成;否则停掉它,还原备份,把旧版重新叫起来
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { DATA_DIR } from './store.js';
+import { alive, launch as start } from './relay.js';
 
 const job = JSON.parse(process.argv[2]);
 const RESULT = path.join(DATA_DIR, 'update-result.json');
@@ -14,7 +15,6 @@ const KEEP = ['config.json', 'prices.json', 'data.db', 'data.db-wal'];
 const base = `http://127.0.0.1:${job.port}`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const say = (text) => console.log(`${new Date().toISOString()} ${text}`);
 
 async function until(ms, test) {
@@ -25,23 +25,7 @@ const ask = (route, body) => fetch(base + route, {
   signal: AbortSignal.timeout(5000), ...body && { method: 'POST', headers: { 'X-AIQ': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
 });
 
-/** 启动一版,等它说准备好了 */
-function launch(version) {
-  const log = fs.openSync(path.join(DATA_DIR, 'service.log'), 'a');
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(job.root, 'versions', version, 'server', 'main.js')], {
-    cwd: job.root, detached: true, windowsHide: true, stdio: ['ignore', log, log, 'ipc'], env: { ...process.env, AIQ_HANDOVER: '1' },
-  });
-  fs.closeSync(log);
-  child.died = false;
-  const ready = new Promise((resolve, reject) => {
-    child.once('message', resolve);
-    child.once('error', reject);
-    child.once('exit', (code) => { child.died = true; reject(new Error(`一启动就退出了(${code})`)); });
-    setTimeout(() => reject(new Error('启动太慢')), 30e3).unref();
-  });
-  ready.catch(() => {});
-  return { child, ready };
-}
+const launch = (version) => start(path.join(job.root, 'versions', version, 'server', 'main.js'), job.root);
 const stop = async (child) => {
   if (child.died) return;
   spawnSync('taskkill', ['/pid', String(child.pid), '/F'], { windowsHide: true });

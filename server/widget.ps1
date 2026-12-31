@@ -528,6 +528,19 @@ function New-Head($account, $value, $level, $when, $quiet) {
     [System.Windows.Controls.DockPanel]::SetDock($scale, 'Left')
     $null = $panel.Children.Add($scale)
   }
+  if ($account.boost) { # a limited-time offer that multiplies the limits: the one loud chip
+    $gift = New-Object System.Windows.Controls.Border
+    $gift.CornerRadius = New-Object System.Windows.CornerRadius($pal.chip)
+    $gift.Background = Get-Brush '#ffc53d'
+    $gift.Padding = New-Object System.Windows.Thickness(5, 1, 5, 2)
+    $gift.Margin = New-Object System.Windows.Thickness(4, 1, 0, 0)
+    $gift.VerticalAlignment = 'Center'
+    $gift.Child = New-Text $account.boost 'ink' 11
+    $gift.Child.Foreground = Get-Brush '#1d1300'
+    $gift.Child.FontWeight = 'SemiBold'
+    [System.Windows.Controls.DockPanel]::SetDock($gift, 'Left')
+    $null = $panel.Children.Add($gift)
+  }
   $null = $panel.Children.Add((New-Object System.Windows.Controls.Border)) # takes the rest
   $panel
 }
@@ -618,6 +631,7 @@ function New-Account($account) {
     if ($null -ne $account.bar) { $null = $stack.Children.Add((New-Bar $account.bar $account.level $account.pace 5)) }
     if ($account.sub) { $null = $stack.Children.Add((New-Text $account.sub 'ink2' 12)) }
   }
+  if (-not $open -and $account.news) { $null = $stack.Children.Add((New-Text $account.news 'ink' 12)) } # an extra reset is coming
   $hints = @($account.note)
   if ($open) { $hints += $account.age } # how old the data is: only when opened
   foreach ($hint in @($hints | Where-Object { $_ })) {
@@ -1087,6 +1101,7 @@ function Get-MenuItems($row) {
   @{ id = 'expand'; text = $m.labels.expand; checked = $script:anyOpen }
   @{ id = 'autostart'; text = $m.labels.autostart; checked = $m.autostart }
   @{ id = '-' }
+  @{ id = 'restart'; text = $m.labels.restart; icon = 0xE777 }
   @{ id = 'quit'; text = $m.labels.quit; icon = 0xE7E8 }
 }
 
@@ -1132,6 +1147,7 @@ function Invoke-Menu($id) {
       'topmost' { Set-Topmost (-not $script:model.topmost) }
       'expand' { Set-AllExpanded (-not $script:anyOpen) }
       'autostart' { Send-Api '/api/autostart' @{ enabled = (-not $script:model.autostart) } }
+      'restart' { Send-Api '/api/restart' @{} } # the poll below sees the service leaving and closes this widget
       'quit' { Send-Api '/api/quit' @{}; Close-MainWindow $script:model.pageTitle; Stop-Widget }
     }
   } catch { Write-Log $_ }
