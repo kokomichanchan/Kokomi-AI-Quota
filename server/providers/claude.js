@@ -87,10 +87,20 @@ export function parseUsageText(text) {
 // Max 20x 现已改名 Ultra,Max 5x 改叫 Max;接口返回的档位代号没变。
 // 倍率照官网现在写的每周用量(Pro 的几倍):代号里还是 20x 的 Ultra 如今是 10x
 const TIERS = { max_5x: { plan: 'Max', scale: '5x' }, max_20x: { plan: 'Ultra', scale: '10x' } };
+const KINDS = { claude_free: 'free', claude_pro: 'pro', claude_max: 'max', claude_team: 'team', claude_enterprise: 'enterprise' };
 
-export function planOf(auth) {
-  const raw = String(auth.planTier || auth.subscriptionType || '');
+/**
+ * auth status 报的档位是登录那一刻存下的,之后升级降级都不会变;
+ * claude 自己定期更新的账号资料(profile)才是现在的,确认是同一个账号就以它为准
+ */
+export function planOf(auth, profile = null) {
+  let raw = String((/^(max_)?other$/.test(auth.planTier || '') ? '' : auth.planTier) || auth.subscriptionType || '');
+  const now = profile && auth.orgId && profile.organizationUuid === auth.orgId ? profile : null;
+  const kind = KINDS[now?.organizationType];
+  if (kind && kind !== 'max') raw = kind;
+  else if (kind && now.organizationRateLimitTier) raw = /max_\d+x$/.exec(now.organizationRateLimitTier)?.[0] || kind;
   if (TIERS[raw]) return TIERS[raw];
+  if (kind && raw === kind && now.planDisplayName) return { plan: String(now.planDisplayName), scale: null };
   const words = raw.split('_').filter(Boolean);
   const scale = words.find((w) => /^\d+x$/i.test(w)) || null;
   return { plan: words.filter((w) => w !== scale).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') || null, scale };
@@ -126,6 +136,25 @@ export function parseRefusal(debug) {
  */
 export const lostLogin = (debug) => /oauth\/token,\s*status=40[01]\b/.test(debug) && /(?:HTTP|status code|fetch failed:?) \(?401\b/i.test(debug);
 
+/** claude 存在本机的资料:账号档位、功能开关这些,登录令牌不在这个文件里 */
+function savedOf(account) {
+  try { return JSON.parse(fs.readFileSync(path.join(account.fields?.configDir || HOME, '.claude.json'), 'utf8')); } catch { return {}; }
+}
+
+/**
+ * 官方限时加倍(2026 年节日活动是用掉的只算一半):活动的倍数和起止时间由官网下发,claude 存在本机,提前结束也会跟着撤。
+ * 每次活动的代号都不一样,所以认内容:写着“几倍用量”、有起止时间。没有返回 null
+ */
+export function boostOf(saved, plan) {
+  if (!plan || plan === 'Free') return null;
+  for (const flag of Object.values({ ...saved?.cachedFeatureFlags, ...saved?.cachedGrowthBookFeatures })) {
+    const times = Number(/^(\d+(?:\.\d+)?)x$/i.exec(flag?.label)?.[1]);
+    const from = Date.parse(flag?.from), to = Date.parse(flag?.to);
+    if (times > 1 && from < to && /\dx usage/i.test(flag.notice || '')) return { times, from, to };
+  }
+  return null;
+}
+
 function envFor(account) {
   const dir = account.fields?.configDir;
   return cleanEnv(dir ? { CLAUDE_CONFIG_DIR: dir } : {});
@@ -150,12 +179,13 @@ export default {
     if (auth.authMethod !== 'claude.ai') throw new ProviderError('unavailable', '这个目录用的是 API Key,没有订阅额度');
 
     const identity = { key: `claude:${auth.email}|${auth.orgId}`, email: auth.email };
-    const { plan, scale } = planOf(auth);
     // 同一账号刚查过就直接复用,减少 429
     const twin = ctx.freshByIdentity(identity.key);
-    if (twin) return { ...twin, identity, plan, scale };
+    if (twin) { const saved = savedOf(account), tier = planOf(auth, saved.oauthAccount); return { ...twin, identity, ...tier, boost: boostOf(saved, tier.plan) }; }
 
     const res = await askUsage(bin, account, env);
+    const saved = savedOf(account); // 查额度时 claude 可能顺带更新了资料,所以查完再读
+    const { plan, scale } = planOf(auth, saved.oauthAccount);
     let out = null;
     for (const line of res.stdout.split(/\r?\n/).reverse()) {
       if (line.startsWith('{')) { try { out = JSON.parse(line); break; } catch {} }
@@ -170,10 +200,11 @@ export default {
       // 看不出原因就当限流,慢慢退避(15 → 30 → 60 分钟),不能过一两分钟就再问
       throw new ProviderError('rate_limited', 'Claude 暂时没给出额度数据(常见原因是查询接口限流),过一阵自动重试');
     }
-    if (plan === 'Ultra' && !parsed.windows.some((w) => w.id === 'session')) {
-      parsed.notes.unshift('Ultra 没有 5 小时限制,只看本周额度');
+    if (plan === 'Ultra') {
+      parsed.notes.unshift(parsed.windows.some((w) => w.id === 'session')
+        ? '还有 5 小时限制:Ultra 通过官方的自动验证后才会去掉' : 'Ultra 没有 5 小时限制,只看本周额度');
     }
-    return { plan, scale, identity, ...parsed };
+    return { plan, scale, boost: boostOf(saved, plan), identity, ...parsed };
   },
 
   loginCommand(account, ctx) {
