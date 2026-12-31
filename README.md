@@ -89,7 +89,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 ## 隐私
 
 - 不用注册，也没有我的服务器。查额度是你的电脑直接问各家平台。
-- 除了查额度，只会联网下载公开的模型价目表和检查更新，两样都能关，请求里不带你的账号信息。
+- 除了查额度，只会联网下载公开的模型价目表、检查更新，以及加了 Codex 时从 tibosay.com 看临时重置的消息，三样都能关，请求里不带你的账号信息。
 - 统计 token 时只取数字、模型名、项目名和时间，**不保存对话内容**。
 - 不读取 Claude、Codex、Antigravity 的登录令牌，用的是它们自带的查询命令。
 - 账号设置和统计都存在 `%USERPROFILE%\.ai-quota`。**API Key 和登录码没有加密**，别把这个文件夹发给别人。
@@ -130,6 +130,7 @@ Google 没有给查询接口，程序是在后台打开你的用量页读数字�
 
 - [OpenTokenUsage](https://github.com/poweruserz/OpenTokenUsage)（MIT）：把额度放进任务栏、判断「运行中 / 等你回话」的办法参考了它
 - [LiteLLM](https://github.com/BerriAI/litellm)：折算美元用的是它公开的模型价目表
+- [tibosay.com](https://tibosay.com)：Codex 临时重置的消息来自它公开的接口。它是爱好者做的，和 OpenAI 没有关系
 - 开发者：kokomichanchan（作者）、Claude（Anthropic 的 AI，参与编写和审查代码、文档）
 
 > 截图里的账号、邮箱和数字都是演示用的，不是真的。
