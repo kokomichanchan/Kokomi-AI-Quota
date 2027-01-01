@@ -4,8 +4,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -23,7 +21,6 @@ internal static class Launcher
             if (args.Contains("--uninstall")) return Uninstaller.Leave(self, root, args);
             int from = Array.IndexOf(args, "--uninstall-from");
             if (from >= 0 && from + 1 < args.Length) return Uninstaller.Run(args[from + 1], args.Contains("--quiet"), args.Contains("--delete-data"));
-            if (args.Length > 2 && args[0] == "--widget") return Widget(args);
             return Start(root, args.Contains("--background"));
         }
         catch (Exception e)
@@ -33,64 +30,14 @@ internal static class Launcher
         }
     }
 
-    /// <summary>后台用它来开悬浮窗:--widget 日志 脚本 参数…。由这里开的窗口,更新时后台退出不会把它带走。返回进程号</summary>
-    private static int Widget(string[] args)
-    {
-        string shell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
-        string line = "\"" + shell + "\" -NoProfile -NoLogo -STA -ExecutionPolicy RemoteSigned -File " + string.Join(" ", args.Skip(2).Select(a => "\"" + a + "\""));
-        int pid;
-        Native.RunHidden(line, Path.GetDirectoryName(args[1]), args[1], 0, out pid);
-        return pid;
-    }
-
     private static int Start(string root, bool quiet)
     {
-        string version = Common.CurrentVersion(root), node = Path.Combine(root, "runtime", "node.exe");
-        if (version.Length == 0 || !File.Exists(node)) throw new Exception("程序文件不全,重新运行一次安装包就好。账号和记录不受影响。");
-        Directory.CreateDirectory(Common.DataDir);
-        string log = Path.Combine(Common.DataDir, "service.log");
-        try { if (File.Exists(log) && new FileInfo(log).Length > 1 << 20) File.Delete(log); } catch { }
-        string main = Path.Combine(root, "versions", version, "server", "main.js");
-        int pid, code = Native.RunHidden("\"" + node + "\" --disable-warning=ExperimentalWarning \"" + main + "\"" + (quiet ? "" : " --open"), root, log, 4000, out pid);
-        if (code == 0) return 0; // 还在跑,或者本来就开着、把窗口叫到前台后正常退出
-        if (!quiet) MessageBox.Show("没能启动。原因记在这里:\n" + log, Common.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        string version = Common.CurrentVersion(root), exe = Path.Combine(root, "versions", version, "AIQuota.exe");
+        if (version.Length == 0 || !File.Exists(exe)) throw new Exception("程序文件不全,重新运行一次安装包就好。账号和记录不受影响。");
+        using (Process p = Process.Start(new ProcessStartInfo(exe, quiet ? "" : "--open") { UseShellExecute = false, WorkingDirectory = root }))
+            if (!p.WaitForExit(4000) || p.ExitCode == 0) return 0; // 还在跑,或者本来就开着、把窗口叫到前台后正常退出
+        if (!quiet) MessageBox.Show("没能启动。原因记在这里:\n" + Path.Combine(Common.DataDir, "service.log"), Common.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return 1;
-    }
-}
-
-internal static class Native
-{
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct StartupInfo
-    {
-        public int cb; public string reserved, desktop, title; public int x, y, xSize, ySize, xChars, yChars, fill, flags; public short show, reserved2; public IntPtr reserved3, input, output, error;
-    }
-    [StructLayout(LayoutKind.Sequential)] private struct ProcessInfo { public IntPtr process, thread; public int pid, tid; }
-    [StructLayout(LayoutKind.Sequential)] private struct Security { public int size; public IntPtr descriptor; public bool inherit; }
-    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CreateProcessW(string app, StringBuilder line, IntPtr a, IntPtr b, bool inherit, uint flags, IntPtr env, string dir, ref StartupInfo si, out ProcessInfo pi);
-    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern IntPtr CreateFileW(string name, uint access, uint share, ref Security security, uint how, uint flags, IntPtr template);
-    [DllImport("kernel32")] private static extern uint WaitForSingleObject(IntPtr h, uint ms);
-    [DllImport("kernel32")] private static extern bool GetExitCodeProcess(IntPtr h, out int code);
-    [DllImport("kernel32")] private static extern bool CloseHandle(IntPtr h);
-
-    /// <summary>启动一个没有窗口的程序,输出接到日志。等一小会儿:已经退出就返回退出码,还在跑返回 0</summary>
-    public static int RunHidden(string line, string dir, string log, uint wait, out int pid)
-    {
-        var sec = new Security { inherit = true }; sec.size = Marshal.SizeOf(typeof(Security));
-        IntPtr file = CreateFileW(log, 0x4 /* 追加 */, 7, ref sec, 4 /* 没有就新建 */, 0x80, IntPtr.Zero);
-        var si = new StartupInfo { flags = 0x100 | 0x1, show = 0, input = IntPtr.Zero, output = file, error = file }; si.cb = Marshal.SizeOf(typeof(StartupInfo));
-        ProcessInfo pi;
-        bool ok = CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0x08000000 /* 不要控制台窗口 */, IntPtr.Zero, dir, ref si, out pi);
-        int error = Marshal.GetLastWin32Error();
-        CloseHandle(file);
-        if (!ok) throw new System.ComponentModel.Win32Exception(error);
-        int code = 0;
-        pid = pi.pid;
-        if (WaitForSingleObject(pi.process, wait) == 0) GetExitCodeProcess(pi.process, out code);
-        CloseHandle(pi.process); CloseHandle(pi.thread);
-        return code;
     }
 }
 

@@ -77,7 +77,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 ## 下载安装
 
 1. 到 [GitHub](https://github.com/kokomichanchan/Kokomi-AI-Quota/releases/latest) 或 [Gitee](https://gitee.com/kokomichan/Kokomi-AI-Quota/releases)（国内用这个）下载 `Kokomi-AI-Quota-Setup-v版本号.exe`。
-2. 双击安装。运行需要的东西都在安装包里，不用另外装 Node.js。
+2. 双击安装。安装包只有 1 MB 多，用的都是 Windows 10 / 11 自带的东西，不用另外装什么。
 3. Windows 弹出「已保护你的电脑」时，点「更多信息」→「仍要运行」。这是因为程序没有购买数字签名，Windows 不认识它。
 
 装好后默认开机自己启动，只开后台、悬浮窗和任务栏额度，不弹网页。不想要的话，在「设置」→「常驻显示」里分别关掉。
@@ -101,7 +101,7 @@ Claude、Codex、Gemini、Antigravity、DeepSeek、NovelAI…… 几家、几个
 Claude 的查询接口限流很严。程序会先保留上次的数字，到了它要求的时间再查。如果还开着别的查额度的软件，会更容易被限流，建议只留一个。如果写的是「登录失效了」，点卡片上的「登录」重新登一次就好。
 
 **查额度会消耗额度吗？**
-不会。查 Claude 用的是官方的 `/usage` 命令，不消耗 token；NovelAI 只查账号信息，不出图。
+不会。查 Claude 用的是官方 `claude` 命令自带的额度查询，不消耗 token；NovelAI 只查账号信息，不出图。
 
 **网页版和手机上用掉的，统计里有吗？**
 额度条里有，因为那是平台给的总数。token 统计里没有，它只读这台电脑上的记录。几台电脑的统计可以通过同一个网盘文件夹合在一起，在「设置」里填。

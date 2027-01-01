@@ -1,5 +1,5 @@
 // 打包:node 打包/pack.mjs [输出文件夹]
-// 做出两个文件:安装包(自带运行环境)和更新包(只有程序本身,给自动更新用),再写一份带校验码的发布说明草稿。
+// 做出两个文件:安装包和更新包(给自动更新用),再写一份带校验码的发布说明草稿。
 // 只装下面 SHIP 里列的东西,装之前逐个文件查有没有个人信息,查到就停。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,14 +8,13 @@ import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { cleanEnv } from '../server/exec.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.dirname(HERE);
 const OUT = path.resolve(process.argv[2] || path.join(ROOT, '发布'));
 const TEMP = fs.mkdtempSync(path.join(os.tmpdir(), 'aiq-pack-'));
 const VERSION = fs.readFileSync(path.join(ROOT, 'version.txt'), 'utf8').trim();
-const NEEDS_NODE = '22.15.0';
+const NEEDS_NODE = '22.15.0'; // 只有 1.05 和以前的版本更新时看这个:它们要用自带的 Node 跑 server/main.js
 const SHIP = ['server', 'web', 'version.txt', 'docs/使用说明.md', 'LICENSE', '第三方许可.txt'];
 const LAUNCHER = '扣扣米AI额度表.exe';
 const CSC = path.join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
@@ -50,7 +49,6 @@ for (const [name, data] of files) {
   if (/\.(js|mjs|ps1|css|html|md|txt|svg|json|cs|cmd)$/.test(name) || name === 'LICENSE') for (const [re, what] of SHAPES) if (re.test(wide)) { bad++; console.error(`${name}:像是${what}`); }
 }
 if (bad) throw new Error('先处理上面这些再打包');
-for (const [name] of files) if (/^server\/.*\.js$/.test(name)) { const r = spawnSync(process.execPath, ['--check', path.join(ROOT, name)]); if (r.status) throw new Error(`${name} 有语法错误`); }
 
 // ---------- ZIP ----------
 function zip(entries, level = 9) {
@@ -88,23 +86,25 @@ function compile(out, sources, title, resources = []) {
 
 // ---------- 装配 ----------
 const release = ['release.json', Buffer.from(JSON.stringify({ version: VERSION, node: NEEDS_NODE }))];
-const signed = spawnSync('powershell.exe', ['-NoProfile', '-Command', `$s = Get-AuthenticodeSignature -LiteralPath '${process.execPath}'; "$($s.Status)|$($s.SignerCertificate.Subject)"`], { env: cleanEnv(), encoding: 'utf8' }).stdout.trim();
-if (!/^Valid\|CN=OpenJS Foundation/.test(signed)) throw new Error(`运行环境的签名不对:${signed}`);
+const made = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'src', 'build.ps1'), '-Out', TEMP], { encoding: 'utf8' });
+if (made.status) throw new Error(`后台编译失败:\n${made.stdout}${made.stderr}`);
+const launcher = path.join(TEMP, LAUNCHER);
+compile(launcher, ['Common.cs', 'Launcher.cs'], '扣扣米 AI 额度表');
+files.push(['AIQuota.exe', fs.readFileSync(path.join(TEMP, 'AIQuota.exe'))], ['launcher.exe', fs.readFileSync(launcher)]); // 更新后,后台用 launcher.exe 换掉外面那个启动器
 fs.mkdirSync(OUT, { recursive: true });
 const update = path.join(OUT, `Kokomi-AI-Quota-Update-v${VERSION}.zip`);
 fs.writeFileSync(update, zip([...files, release]));
 
-const launcher = path.join(TEMP, LAUNCHER);
-compile(launcher, ['Common.cs', 'Launcher.cs'], '扣扣米 AI 额度表');
 const payload = path.join(TEMP, 'payload.zip');
 const notices = Buffer.from(['LICENSE', '第三方许可.txt'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n\n'));
 fs.writeFileSync(payload, zip([
   ...[...files, release].map(([name, data]) => [`versions/${VERSION}/${name}`, data]),
-  ['runtime/node.exe', fs.readFileSync(process.execPath)], [LAUNCHER, fs.readFileSync(launcher)], ['许可.txt', notices],
-], 9));
+  [LAUNCHER, fs.readFileSync(launcher)], ['许可.txt', notices],
+]));
+fs.writeFileSync(path.join(TEMP, 'sum'), createHash('sha256').update(fs.readFileSync(payload)).digest()); // 安装时先核对,下载坏了就不装
 fs.writeFileSync(path.join(TEMP, 'version.txt'), VERSION);
 const setup = path.join(OUT, `Kokomi-AI-Quota-Setup-v${VERSION}.exe`);
-compile(setup, ['Common.cs', 'Setup.cs'], '扣扣米 AI 额度表 安装程序', [[payload, 'payload'], [path.join(TEMP, 'version.txt'), 'version'], [path.join(ROOT, 'web', 'icon.png'), 'face']]);
+compile(setup, ['Common.cs', 'Setup.cs'], '扣扣米 AI 额度表 安装程序', [[payload, 'payload'], [path.join(TEMP, 'sum'), 'sum'], [path.join(TEMP, 'version.txt'), 'version'], [path.join(ROOT, 'web', 'icon.png'), 'face']]);
 
 // ---------- 发布说明 ----------
 const line = (file) => `- \`${path.basename(file)}\`(${(fs.statSync(file).size / 1048576).toFixed(1)} MB)SHA-256:\`${createHash('sha256').update(fs.readFileSync(file)).digest('hex')}\``;

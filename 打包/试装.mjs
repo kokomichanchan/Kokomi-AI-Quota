@@ -43,7 +43,7 @@ try {
   must(e.message, false);
 } finally {
   if (fs.existsSync(exe)) await run(exe, ['--uninstall', '--quiet']);
-  for (let i = 0; i < 60 && (await ping() || fs.existsSync(path.join(dir, 'runtime'))); i++) await sleep(300);
-  must('卸载干净', !(await ping()) && !fs.existsSync(path.join(dir, 'runtime')) && !fs.readdirSync(env.AIQ_STARTUP_DIR).length && !has('shell', 'Desktop', '扣扣米 AI 额度表.lnk'));
+  for (let i = 0; i < 60 && (await ping() || fs.existsSync(path.join(dir, 'versions'))); i++) await sleep(300);
+  must('卸载干净', !(await ping()) && !fs.existsSync(path.join(dir, 'versions')) && !fs.readdirSync(env.AIQ_STARTUP_DIR).length && !has('shell', 'Desktop', '扣扣米 AI 额度表.lnk'));
   try { fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {}
 }

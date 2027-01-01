@@ -355,7 +355,9 @@ function New-Bar($percent, $level, $pace, $height) {
   $fill = New-Split $percent
   $color = $pal[$level]
   if ($level -eq 'ok' -and $script:barColor) { $color = $script:barColor } # running low keeps its own colours
-  $null = $fill.Children.Add((New-Pill $color $height))
+  $pill = New-Pill $color $height
+  $script:bars += @{ pill = $pill; percent = [double]$percent }
+  $null = $fill.Children.Add($pill)
   $null = $grid.Children.Add($fill)
   if ($null -ne $pace) {
     $mark = New-Split $pace
@@ -675,7 +677,101 @@ $countTimer = New-Object System.Windows.Threading.DispatcherTimer
 $countTimer.Interval = [TimeSpan]::FromMilliseconds(500)
 $countTimer.Add_Tick({ try { if ($window.IsVisible) { Step-Counts } } catch { Write-Log $_ } })
 
+# ---------- just refreshed ----------
+# every account appears as soon as its own answer is in: a light runs over it and its bars move from the old length to the new
+$shineMs = 1300
+function New-Motion($from, $to, $ms, $gone) {
+  $motion = New-Object System.Windows.Media.Animation.DoubleAnimation($from, $to, (New-Object System.Windows.Duration([TimeSpan]::FromMilliseconds($ms))))
+  $motion.BeginTime = [TimeSpan]::FromMilliseconds(-$gone) # drawn again halfway: goes on from there
+  [System.Windows.Media.Animation.Timeline]::SetDesiredFrameRate($motion, 30)
+  $motion
+}
+function Start-Shine($entry, $account) {
+  $gone = ((Get-Date) - $entry.since).TotalMilliseconds
+  if ($gone -ge $shineMs) { return }
+  $color = [System.Windows.Media.ColorConverter]::ConvertFromString('#f2a600')
+  if ($account.color) { $color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$account.color) }
+  $fade = { param($alpha) [System.Windows.Media.Color]::FromArgb($alpha, $color.R, $color.G, $color.B) }
+  $stops = New-Object System.Windows.Media.GradientStopCollection
+  foreach ($stop in @(0.3, 0), @(0.46, 90), @(0.54, 90), @(0.7, 0)) { $stops.Add((New-Object System.Windows.Media.GradientStop((& $fade $stop[1]), $stop[0]))) }
+  $stops.Insert(2, (New-Object System.Windows.Media.GradientStop([System.Windows.Media.Color]::FromArgb(90, 255, 255, 255), 0.5)))
+  $band = New-Object System.Windows.Media.LinearGradientBrush($stops, (New-Object System.Windows.Point(0, 0)), (New-Object System.Windows.Point(1, 0.15)))
+  $slide = New-Object System.Windows.Media.TranslateTransform
+  $band.RelativeTransform = $slide
+  $light = New-Object System.Windows.Controls.Border
+  $light.CornerRadius = $entry.box.CornerRadius
+  $light.BorderBrush = New-Object System.Windows.Media.SolidColorBrush($color)
+  $light.BorderThickness = New-Object System.Windows.Thickness(1)
+  $light.Background = $band
+  $light.Margin = New-Object System.Windows.Thickness(-6, -2, -6, -3) # over the padding of the box
+  $light.IsHitTestVisible = $false
+  $light.Opacity = 0
+  $stack = $entry.box.Child
+  $entry.box.Child = $null
+  $layers = New-Object System.Windows.Controls.Grid
+  $null = $layers.Children.Add($stack)
+  $null = $layers.Children.Add($light)
+  $entry.box.Child = $layers
+  $slide.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, (New-Motion -0.8 0.8 900 $gone))
+  $glow = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+  foreach ($key in @(0, 0), @(200, 1), @(700, 1), @($shineMs, 0)) {
+    $null = $glow.KeyFrames.Add((New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame($key[1], [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds($key[0])))))
+  }
+  $glow.BeginTime = [TimeSpan]::FromMilliseconds(-$gone)
+  [System.Windows.Media.Animation.Timeline]::SetDesiredFrameRate($glow, 30)
+  $light.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $glow)
+  if (@($entry.old).Count -ne $entry.bars.Count) { return } # opened or closed meanwhile: other bars
+  for ($i = 0; $i -lt $entry.bars.Count; $i++) {
+    $bar = $entry.bars[$i]
+    if ($bar.percent -le 0 -or $entry.old[$i] -eq $bar.percent) { continue }
+    $grow = New-Object System.Windows.Media.ScaleTransform
+    $bar.pill.RenderTransform = $grow
+    $motion = New-Motion ($entry.old[$i] / $bar.percent) 1 800 $gone
+    $motion.EasingFunction = New-Object System.Windows.Media.Animation.CubicEase # fast first, then slower
+    $grow.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $motion)
+  }
+}
+
+# only the accounts whose content changed are drawn again; the others stay as they are
+$script:entries = @{}
+function Sync-Accounts($m) {
+  $look = ConvertTo-Json -InputObject $pal -Compress -Depth 6
+  $before = $script:entries
+  $script:entries = @{}
+  $keep = @()
+  foreach ($account in @($m.accounts)) {
+    $id = [string]$account.id
+    $flop = $script:flops[$id]
+    $signature = $look + [bool]$prefs.expanded[$id] + $flop.text + $flop.detail + (ConvertTo-Json -InputObject $account -Compress -Depth 10)
+    $was = $before[$id]
+    if ($was -and $was.signature -eq $signature) { $entry = $was }
+    else {
+      $script:counts = @()
+      $script:bars = @()
+      $entry = @{ signature = $signature; at = $account.at; box = (New-Account $account); counts = $script:counts; bars = $script:bars; since = [datetime]::MinValue; old = @() }
+      if ($was) {
+        $entry.since = $was.since
+        $entry.old = $was.old
+        $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - [double]$account.at
+        if ($account.at -and $account.at -ne $was.at -and $age -lt 10000) { $entry.since = Get-Date; $entry.old = @($was.bars | ForEach-Object { $_.percent }) }
+        if ($window.IsVisible) { Start-Shine $entry $account }
+      }
+    }
+    $script:entries[$id] = $entry
+    $keep += $entry
+  }
+  $list = $ui.List.Children
+  for ($i = $list.Count - 1; $i -ge 0; $i--) { if (-not @($keep | Where-Object { $_.box -eq $list[$i] }).Count) { $list.RemoveAt($i) } }
+  for ($i = 0; $i -lt $keep.Count; $i++) {
+    if ($i -lt $list.Count -and $list[$i] -eq $keep[$i].box) { continue }
+    if ($list.Contains($keep[$i].box)) { $list.Remove($keep[$i].box) }
+    $list.Insert($i, $keep[$i].box)
+  }
+  $script:counts = @($keep | ForEach-Object { $_.counts } | Where-Object { $_ })
+}
+
 $script:barColor = ''
+$script:bars = @()
 function New-Account($account) {
   $script:barColor = [string]$account.barColor
   $box = New-Object System.Windows.Controls.Border
@@ -1019,13 +1115,9 @@ function Update-View($force) {
   $edge.Opacity = $script:idle
   $ui.Card.BorderBrush = $edge
   Set-Clarity
-  $ui.List.Children.Clear()
-  $script:counts = @()
+  Sync-Accounts $m
   $anyOpen = $false
-  foreach ($account in @($m.accounts)) {
-    $null = $ui.List.Children.Add((New-Account $account))
-    if ($prefs.expanded[[string]$account.id]) { $anyOpen = $true }
-  }
+  foreach ($account in @($m.accounts)) { if ($prefs.expanded[[string]$account.id]) { $anyOpen = $true } }
   $countTimer.IsEnabled = $script:counts.Count -gt 0
   Step-Counts
   $script:anyOpen = $anyOpen
@@ -1198,7 +1290,6 @@ function Start-Refresh {
   $script:spinUntil = (Get-Date).AddSeconds(1)
   Set-Spin $true
   Send-Api '/api/refresh' @{}
-  if ($timer) { $timer.Interval = [TimeSpan]::FromMilliseconds(700) }
 }
 
 function Invoke-Menu($id) {
@@ -1455,7 +1546,7 @@ $poller = New-Client
 $poller.Add_DownloadStringCompleted({
   param($s, $e)
   try {
-    if ($e.Cancelled) { return }
+    if ($e.Cancelled) { $timer.Interval = [TimeSpan]::FromMilliseconds(100); return } # something was changed here: ask again, what comes back includes it
     if ($e.Error) {
       $script:fails++
       if ($script:fails -ge 6) { Stop-Widget } # the service is gone
@@ -1465,12 +1556,15 @@ $poller.Add_DownloadStringCompleted({
     if (-not $s.ResponseHeaders) { return } # the next question is already out: its answer is newer
     $script:rev = [string]$s.ResponseHeaders['X-Rev']
     # ask again right away: the service holds the answer until something changes (or a few seconds pass)
-    if ($script:rev -and -not $script:spinning) { $timer.Interval = [TimeSpan]::FromMilliseconds(30) }
+    if ($script:rev) { $timer.Interval = [TimeSpan]::FromMilliseconds(30) }
     $m = $e.Result | ConvertFrom-Json
     if ($Token -and $m.token -ne $Token) { Stop-Widget; return } # a newer service is running
     $script:model = $m
     Update-View $false
-    if ($script:spinning) { Set-Spin ([bool]$m.busy -or (Get-Date) -lt $script:spinUntil) }
+    if ($script:spinning -and -not $m.busy) { # done, but a turn is finished first
+      $rest = ($script:spinUntil - (Get-Date)).TotalMilliseconds
+      if ($rest -gt 0) { $script:rev = ''; $timer.Interval = [TimeSpan]::FromMilliseconds($rest + 20) } else { Set-Spin $false }
+    }
     Sync-Shown
     Show-Alerts $m
   } catch { Write-Log $_ }
@@ -1480,10 +1574,9 @@ $timer = New-Object System.Windows.Threading.DispatcherTimer
 $timer.Interval = [TimeSpan]::FromMilliseconds(50)
 $timer.Add_Tick({
   $wait = 4000
-  if ($script:spinning) { $wait = 700 }
   $after = ''
   # the service answers a held question after 4 s: wait longer than that, or both happen at the same moment
-  if ($script:rev -and -not $script:spinning) { $after = "&after=$($script:rev)"; $wait = 6000 }
+  if ($script:rev) { $after = "&after=$($script:rev)"; $wait = 6000 }
   $timer.Interval = [TimeSpan]::FromMilliseconds($wait)
   if (-not $poller.IsBusy) { $poller.DownloadStringAsync((New-Object System.Uri("$base/api/widget?strip=$(Get-StripState)$after"))) }
 })

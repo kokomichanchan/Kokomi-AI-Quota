@@ -103,27 +103,27 @@ internal static class Common
         return 0;
     }
 
-    private static List<Process> NodesIn(string root)
+    /// <summary>从这个文件夹里跑起来的后台。1.05 和以前的是自带的 node</summary>
+    private static List<Process> ServicesIn(string root)
     {
-        string node = Path.Combine(root, "runtime", "node.exe");
-        return Process.GetProcessesByName("node").Where(p =>
+        return Process.GetProcessesByName("AIQuota").Concat(Process.GetProcessesByName("node")).Where(p =>
         {
-            try { return string.Equals(p.MainModule.FileName, node, StringComparison.OrdinalIgnoreCase); } catch { return false; }
+            try { return p.MainModule.FileName.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); } catch { return false; }
         }).ToList();
     }
 
-    /// <summary>请后台正常退出(悬浮窗跟着关)。十秒还没走的,只结束这个文件夹里自带的 node</summary>
+    /// <summary>请后台正常退出(悬浮窗跟着关)。十秒还没走的,只结束从这个文件夹里跑起来的</summary>
     public static bool StopService(string root)
     {
         int port = FindService();
         if (port != 0) try { Ask(port, "POST", "/api/quit"); } catch { }
         for (int i = 0; i < 100; i++)
         {
-            if (NodesIn(root).Count == 0 && (port == 0 || FindService() != port)) return true;
+            if (ServicesIn(root).Count == 0 && (port == 0 || FindService() != port)) return true;
             Thread.Sleep(100);
         }
-        foreach (var p in NodesIn(root)) try { p.Kill(); p.WaitForExit(3000); } catch { }
-        return NodesIn(root).Count == 0;
+        foreach (var p in ServicesIn(root)) try { p.Kill(); p.WaitForExit(3000); } catch { }
+        return ServicesIn(root).Count == 0;
     }
 
     // ---------- 快捷方式 ----------

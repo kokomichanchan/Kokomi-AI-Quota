@@ -10,6 +10,7 @@ let state = null;
 let summary = null;
 let details = {}; // 每张卡片的本机消耗和额度走势
 let lastPaint = '';
+let epoch = 0; // 要求整页重画时加一
 let found = null; // 在这台电脑上找到的 agent、订阅和 API;要显示清单时才去找
 let billsSeen = null;
 let navSeen = null; // 托盘里点“设置”时,已经开着的页面要切过去
@@ -41,7 +42,7 @@ const login = act(async (id) => {
 
 const refresh = act(async (id) => {
   await api('/api/refresh', { method: 'POST', body: id ? { id } : {} });
-  setTimeout(load, 300);
+  await load();
 });
 
 // ---------- 额度页 ----------
@@ -90,11 +91,11 @@ function windowRow(w, stale) {
   const when = (ts, word) => (resetMode() === 'left' ? `${duration(ts - now)}后${word}` : `${clock(ts, now)} ${word}`);
   const reset = w.fullAt > now ? when(w.fullAt, '回满') : !w.resetsAt ? '' : expired ? '已到重置时间,等待刷新'
     : when(w.resetsAt, '重置');
-  return h('div', { class: `win sev-${severityOf(w, state.settings.notifyAt)}` },
+  return h('div', { class: `win sev-${severityOf(w, state.settings.notifyAt)}`, 'data-win': w.id },
     h('div', { class: 'win-top' },
       h('span', {}, w.label, badge && h('span', { class: `pill ${badge.tone}` }, badge.text)),
       h('button', { class: 'value', title: '点击切换 剩余 / 已用', onclick: toggleDisplay },
-        h('small', {}, remaining ? '剩' : '已用'), ' ', percentText(w, remaining), h('small', {}, '%'))),
+        h('small', {}, remaining ? '剩' : '已用'), ' ', h('span', { 'data-num': w.id }, percentText(w, remaining)), h('small', {}, '%'))),
     meter(w, remaining),
     h('div', { class: 'win-foot' },
       reset && h('button', { class: 'link', title: '点击切换 倒计时 / 具体时间', onclick: toggleReset }, reset),
@@ -489,21 +490,89 @@ const foundActs = {
 /** 找一找这台电脑上有什么,清单显示在额度页最上面 */
 const findHere = act(async () => { found = await api('/api/found'); go('quota'); window.scrollTo(0, 0); });
 
+// ---------- 哪个先查完就先更新哪个 ----------
+/** 只换内容变了的那几块,没变的原样留着,正在放的动画和鼠标指着的提示都不打断。parts:[名字, 内容的样子, 怎么做出来] */
+function keep(box, parts) {
+  const had = new Map([...box.children].filter((el) => el.made).map((el) => [el.made.name, el]));
+  const next = parts.map(([name, sig, make]) => {
+    const old = had.get(name);
+    if (old?.made.sig === sig) return old;
+    const el = make();
+    el.made = { name, sig };
+    return el;
+  });
+  for (const el of [...box.children]) {
+    if (next.includes(el)) continue;
+    if (el.matches(':hover')) document.getElementById('tip').hidden = true;
+    el.remove();
+  }
+  next.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+}
+
+const SHINE = 1300;
+const seen = new Map(); // 每个账号上次显示的数字
+const shining = new Map(); // 刚更新、特效还没放完的账号
+/** 记下谁刚刚更新了。隔了一阵才回到这一页的不算,免得一打开就满屏都在闪 */
+function noteFresh(accounts) {
+  for (const a of accounts) {
+    const was = seen.get(a.id);
+    if (was && a.fetchedAt && a.fetchedAt !== was.at && Date.now() - a.fetchedAt < 10e3) shining.set(a.id, { since: performance.now(), used: was.used });
+    seen.set(a.id, { at: a.fetchedAt, used: new Map(a.windows.map((w) => [w.id, w.usedPercent])) });
+  }
+}
+
+/** 刚更新的卡片:一道光扫过去,额度条从旧的长度走到新的,数字跟着变。特效放到一半卡片又换了,就接着放 */
+function shine(el, a) {
+  const s = shining.get(a.id);
+  const gone = s ? performance.now() - s.since : SHINE;
+  if (gone >= SHINE || matchMedia('(prefers-reduced-motion: reduce)').matches) { shining.delete(a.id); return el; }
+  const play = (node, frames, duration, easing = 'ease-out') => { const m = node.animate(frames, { duration, easing, fill: 'backwards' }); m.currentTime = gone; return m; };
+  const band = h('i');
+  const light = h('div', { class: 'shine', 'aria-hidden': 'true' }, band);
+  el.append(light);
+  play(light, [{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.5 }, { opacity: 0 }], SHINE, 'linear').onfinish = () => light.remove();
+  play(band, [{ transform: 'translateX(-110%)' }, { transform: 'translateX(110%)' }], 900, 'cubic-bezier(.3,.1,.4,1)');
+  const remaining = state.settings.display === 'remaining';
+  const shown = (used) => (remaining ? 100 - used : used);
+  for (const w of a.windows) {
+    const row = el.querySelector(`[data-win="${CSS.escape(w.id)}"]`);
+    const old = s.used.get(w.id);
+    if (!row || old === undefined) continue;
+    const [from, to] = [shown(old), shown(w.usedPercent)];
+    play(row.querySelector('.meter i'), [{ width: `${from}%`, filter: 'brightness(1.5)' }, { width: `${to}%`, filter: 'none' }], 800);
+    const num = row.querySelector('[data-num]');
+    if (Math.round(from) === Math.round(to)) continue;
+    const step = () => {
+      const t = Math.min(1, (performance.now() - s.since) / 800);
+      num.textContent = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
+      if (t < 1 && num.isConnected) requestAnimationFrame(step);
+    };
+    num.textContent = Math.round(from);
+    requestAnimationFrame(step);
+  }
+  return el;
+}
+
 function renderQuota() {
   const accounts = state.accounts.filter((a) => a.enabled);
+  const clockwork = [epoch, Math.floor(Date.now() / 30e3)]; // 每半分钟让倒计时走一次
+  const look = (...of) => JSON.stringify([...clockwork, ...of]);
+  noteFresh(accounts);
   const tile = (label, sum, extra = '') => h('button', { class: 'tile', title: '看消耗统计', onclick: () => go('stats') },
     h('div', { class: 'label' }, label), h('div', { class: 'value' }, sum ? tokens(sum.total) : '…'), h('div', { class: 'muted ellipsis' }, sum ? `折算 ${usd(sum.cost)}${extra}` : '正在统计'));
   const activeDays = summary?.daily.filter((d) => d.total > 0).length;
-  document.getElementById('tip').hidden = true;
   fitColumns();
-  view.replaceChildren(...[
-    found && foundPanel(found, state, foundActs),
-    h('div', { class: 'tiles top' }, tile('今天消耗', summary?.today), tile('近 7 天', summary?.week),
-      tile('近 30 天', summary?.month, activeDays > 1 ? ` · 有用的 ${activeDays} 天平均 ${tokens(summary.month.total / activeDays)}` : ''), summary && allDays(summary.daily)),
-    accounts.length ? h('div', { class: 'cards' }, accounts.map(card))
-      : h('div', { class: 'empty' }, '还没有账号,去「账号」页添加一个'),
-    ...(usesPart(accounts) || []),
+  const uses = usesPart(accounts) || [];
+  const usesLook = look(details, accounts.map((a) => [a.id, a.provider, a.label, a.email]), state.settings);
+  keep(view, [
+    found && ['found', look(found, state.accounts), () => foundPanel(found, state, foundActs)],
+    ['tiles', look(summary), () => h('div', { class: 'tiles top' }, tile('今天消耗', summary?.today), tile('近 7 天', summary?.week),
+      tile('近 30 天', summary?.month, activeDays > 1 ? ` · 有用的 ${activeDays} 天平均 ${tokens(summary.month.total / activeDays)}` : ''), summary && allDays(summary.daily))],
+    accounts.length ? ['cards', '', () => h('div', { class: 'cards' })] : ['empty', '', () => h('div', { class: 'empty' }, '还没有账号,去「账号」页添加一个')],
+    ...uses.map((el, i) => [`uses${i}`, usesLook, () => el]),
   ].filter(Boolean));
+  const cards = view.querySelector(':scope > .cards');
+  if (cards) keep(cards, accounts.map((a) => [a.id, look(a, details[a.id], state.settings), () => shine(card(a), a)]));
 }
 
 // ---------- 账号页 ----------
@@ -869,12 +938,12 @@ async function fillPrices(panel) {
     const button = h('button', { class: 'btn small', disabled: true, onclick: () => save(r.model, Object.fromEntries(fields.map(([key], i) => [key, inputs[i].value]))) }, '保存');
     for (const el of inputs) el.addEventListener('input', () => { button.disabled = false; });
     return h('tr', {},
-      h('td', {}, r.model, h('div', { class: 'muted' }, `${PRICE_SOURCE[r.source]}${r.tiered ? ' · 超长上下文另计' : ''}${r.tokens ? ` · 用过 ${tokens(r.tokens)}` : ''}`)),
+      h('td', {}, r.model, h('div', { class: 'muted' }, `${PRICE_SOURCE[r.source]}${r.as ? ` · 按 ${r.as} 估算` : ''}${r.tiered ? ' · 超长上下文另计' : ''}${r.halfOff ? ' · 空闲时段半价' : ''}${r.tokens ? ` · 用过 ${tokens(r.tokens)}` : ''}`)),
       inputs.map((el) => h('td', {}, el)),
       h('td', {}, button, r.source === 'custom' && h('button', { class: 'btn small', onclick: () => save(r.model, null) }, '恢复默认')));
   });
   panel.append(
-    h('p', { class: 'muted' }, '美元 / 百万 token。改过并保存的模型按你填的价算,不再区分超长上下文和优先档。缓存读取、写入不填就按输入价。'),
+    h('p', { class: 'muted' }, '美元 / 百万 token。改过并保存的模型按你填的价算,不再区分超长上下文、优先档和 DeepSeek 的空闲时段。缓存读取、写入不填就按输入价。'),
     h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ['模型', ...fields.map((f) => f[1]), ''].map((t) => h('th', {}, t)))),
       h('tbody', {}, body))),
@@ -917,6 +986,7 @@ function paint(force = false) {
     if (dragging) return;
     // 数据没变就不重绘,避免闪烁;每半分钟让倒计时走一次
     const sig = JSON.stringify([state.accounts, state.settings, details, summary?.today.total, Math.floor(Date.now() / 30e3)]);
+    if (force) epoch++;
     if (force || sig !== lastPaint) { lastPaint = sig; renderQuota(); }
   } else if (force) {
     if (tab === 'accounts') renderAccounts();
@@ -975,13 +1045,15 @@ function renew() {
   location.reload();
   return true;
 }
-async function load(force = false) {
+/** after:手上这份的版本号。带着它去问,没变化后台会先扣着不回(最多 4 秒),一有变化马上回 */
+async function load(force = false, after = 0) {
   try {
-    state = await api('/api/state');
+    const next = await api(`/api/state${after ? `?after=${after}` : ''}`);
     missed = 0;
+    // 同时问了两次,晚到的可能反而是旧的
+    if (!state || next.startedAt !== state.startedAt || next.rev >= state.rev) { state = next; hideNames(state); }
     gone(false);
     alive('on');
-    hideNames(state);
     launch = launchText(state);
     instance ??= state.instance;
     if (instance !== state.instance && renew()) return;
@@ -1030,5 +1102,13 @@ await loadSummary();
 const spot = Number(sessionStorage.getItem('aiq.scroll'));
 if (spot) { sessionStorage.removeItem('aiq.scroll'); window.scrollTo(0, spot); }
 window.addEventListener('focus', () => state && load()); // 被拉到前台时马上看一眼
-setInterval(() => state && load(), 4000);
+document.addEventListener('visibilitychange', () => state && !document.hidden && load());
+/** 一直等着后台的变化;连不上,或者窗口没人看时,四秒问一次 */
+(async () => {
+  for (;;) {
+    const slow = !state?.rev || missed || document.hidden;
+    await new Promise((go) => setTimeout(go, slow ? 4000 : 50));
+    await load(!state, slow ? 0 : state.rev);
+  }
+})();
 setInterval(() => state && loadSummary(), 60e3);
