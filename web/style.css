@@ -115,8 +115,14 @@ body.moving, body.moving * { cursor: grabbing !important; user-select: none; }
 .resets .line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .resets .line b { font-variant-numeric: tabular-nums; }
 .resets .good { color: var(--good, #2ea043); }
-.resets .said a { margin-left: 6px; color: var(--ink2); text-underline-offset: 2px; }
-.resets .said a:hover { color: var(--ink); }
+.said a { white-space: nowrap; color: var(--ink2); text-underline-offset: 2px; }
+.said a:hover { color: var(--ink); }
+.coming { margin-top: 12px; padding: 9px 11px; border: 2px solid #ffc53d; border-radius: 8px; background: color-mix(in srgb, #ffc53d 15%, transparent); font-size: .929rem; display: grid; gap: 3px; }
+.coming .count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.coming .count .chip { margin: 0; align-self: center; }
+.coming .count .lead { margin-left: auto; }
+.coming .count b { font-size: 1.429rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.coming .count b:empty { display: none; }
 .chip.scale { border-color: transparent; border-radius: 5px; padding: 0 6px; margin-left: 4px; color: var(--ink); background: color-mix(in srgb, var(--c, var(--ink2)) 32%, transparent); font-weight: 700; font-variant-numeric: tabular-nums; }
 .avatar img, .avatar .mono { width: 1.65rem; height: 1.65rem; }
 .avatar .mono { background: var(--ink); -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }

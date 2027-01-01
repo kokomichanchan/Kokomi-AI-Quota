@@ -161,6 +161,30 @@ export function comingText(next, now = Date.now()) {
   return `约 ${from} – ${from.split(' ')[0] === to.split(' ')[0] ? to.split(' ')[1] : to}`;
 }
 
+/**
+ * 预告的倒计时。说了准点的数到那一刻;只有一段推测时间的,先数到最早,再数到最晚。
+ * 每段 { at: 数到什么时候, name, lead: 写在前面的字 },都数完了写 end;连大概时间都没有的返回 null
+ */
+export function countOf(next) {
+  const name = '预告重置';
+  if (next.due) return { steps: [{ at: next.due, name, lead: '还有' }], end: { name, text: '到点了,等消息' } };
+  if (!next.from || !next.to) return null;
+  return {
+    steps: [{ at: next.from, name, lead: '最早还有' }, { at: next.to, name: '随时会重置', lead: '最晚还有' }],
+    end: { name, text: '比推测的晚,还没消息' },
+  };
+}
+
+/** 倒计时现在该写什么(悬浮窗自己照这个数,见 widget.ps1 的 Step-Counts) */
+export function countNow(count, now = Date.now()) {
+  const step = count.steps.find((s) => s.at > now);
+  if (!step) return { name: count.end.name, lead: count.end.text, time: '' };
+  const left = Math.ceil((step.at - now) / 1000);
+  const two = (n) => String(Math.floor(n)).padStart(2, '0');
+  const days = Math.floor(left / 86400);
+  return { name: step.name, lead: step.lead, time: `${days ? `${days} 天 ` : ''}${two((left % 86400) / 3600)}:${two((left % 3600) / 60)}:${two(left % 60)}` };
+}
+
 const LOGOS = { claude: 'claude.svg', codex: 'codex.svg', antigravity: 'antigravity.png', gemini: 'gemini.png', deepseek: 'deepseek.svg', moonshot: 'kimi.svg', kimicode: 'kimi.svg', zhipu: 'zai.svg', minimax: 'minimax.svg', openrouter: 'openrouter.png', novelai: 'novelai.svg', takoma: 'takoma.png' };
 const BLACK_LOGOS = new Set(['codex.svg', 'kimi.svg', 'zai.svg', 'novelai.svg']); // 本身是黑色的,跟着文字颜色走,深色底上才看得见
 

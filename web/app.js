@@ -1,5 +1,5 @@
 import { h, tokens, usd, money, duration, clock, ago, paceOf, severityOf, badgeOf, outlookOf, mainOf, staleOf, tip, toast, api, rate, spark, SOURCES } from './ui.js';
-import { logoOf, titleOf, scaleHint, boostText, comingText, saidText, balanceLevel, spendCells, rateText, amountText } from './format.js';
+import { logoOf, titleOf, scaleHint, boostText, comingText, countOf, countNow, saidText, balanceLevel, spendCells, rateText, amountText } from './format.js';
 import { renderStats } from './stats.js';
 import { renderHelp, foundPanel, launchText } from './help.js';
 
@@ -120,16 +120,34 @@ const tierChips = (a) => [
   a.boost && h('span', { class: 'chip boost', title: `官方限时活动,到 ${clock(a.boost.to)} 结束。用掉的只算 1/${a.boost.times},上面的百分比已经是这样算的` }, boostText(a.boost)),
 ];
 
-/** Codex 的临时重置:上一次什么时候、这个号收到没有,下一次说了没有 */
+/** 倒计时每秒只换这几个字,不重画卡片 */
+function tick(box) {
+  const { name, lead, time } = countNow(JSON.parse(box.dataset.count));
+  [name, lead, time].forEach((text, i) => { const el = box.children[i]; if (el.textContent !== text) el.textContent = text; });
+}
+setInterval(() => document.querySelectorAll('[data-count]').forEach(tick), 500);
+
+/** 预告的下一次重置:框起来,带倒计时 */
+function comingPart(next, said) {
+  const count = countOf(next);
+  const head = h('div', { class: 'count' }, h('span', { class: 'chip boost' }, '预告重置'), h('span', { class: 'lead' }), h('b', {}));
+  if (count) { head.dataset.count = JSON.stringify(count); tick(head); }
+  return h('div', { class: 'coming' }, head,
+    h('div', {}, comingText(next), !next.due && next.from && h('span', { class: 'muted' }, ' 网站推测')),
+    said);
+}
+
+/** Codex 的临时重置:上一次什么时候、这个号收到没有,下一次说了没有。收不到的号不框预告 */
 function resetsPart({ last, next, never }) {
-  const said = (r) => r.text && h('div', { class: 'said muted' }, `Tibo ${clock(r.at)} 说${saidText(r)}`, r.url && h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, '原帖'));
+  const said = (r) => r.text && h('div', { class: 'said muted' }, `Tibo ${clock(r.at)} 说${saidText(r)} `, r.url && h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer' }, '原帖'));
   const line = (name, time, more) => h('div', { class: 'line' }, h('span', {}, name), h('b', {}, time), more);
-  return h('div', { class: 'resets', title: 'Tibo 是 OpenAI 管 Codex 的人。时间由 tibosay.com 从他在 X 上的发言整理,不是官方接口' },
-    next && [line('预告重置', comingText(next), !next.due && next.from && h('span', { class: 'muted' }, '网站推测')), said(next)],
+  const title = 'Tibo 是 OpenAI 管 Codex 的人。时间由 tibosay.com 从他在 X 上的发言整理,不是官方接口';
+  return h('div', { title }, next && !never && comingPart(next, said(next)), h('div', { class: 'resets' },
+    next && never && [line('预告重置', comingText(next), !next.due && next.from && h('span', { class: 'muted' }, '网站推测')), said(next)],
     line(last.banked ? '上次送重置券' : '上次临时重置', clock(last.at),
       h('span', { class: last.got ? 'good' : 'muted', title: last.got === null ? '' : '看你自己的每周额度是不是在那时候重新起算的' }, last.got ? '这个号收到了' : last.got === false ? '这个号没收到' : ago(last.at))),
     !next && said(last),
-    never && h('div', { class: 'muted' }, '最近几次这个号都没收到,多半不在重置范围里'));
+    never && h('div', { class: 'muted' }, '最近几次这个号都没收到,多半不在重置范围里')));
 }
 
 /** 这台电脑上有没有会话在干活;看不出来的平台和没在跑的都不标 */
@@ -792,7 +810,7 @@ function renderSettings() {
   const data = panel('数据和后台',
     toggle('隐藏账号', '截图用,只换这个页面上的名字、邮箱和 Key', s.maskEmail, (v) => save({ maskEmail: v })),
     toggle('联网更新价目表', '用来把 token 折算成钱', s.autoPrices, (v) => save({ autoPrices: v })),
-    state.accounts.some((a) => a.provider === 'codex') && toggle('Codex 临时重置的消息', 'OpenAI 的 Tibo 在 X 上说的,从 tibosay.com 读,二十分钟一次。不发送你的任何信息', s.codexResets, (v) => save({ codexResets: v })),
+    state.accounts.some((a) => a.provider === 'codex') && toggle('Codex 临时重置的消息', 'OpenAI 的 Tibo 在 X 上说的,从 tibosay.com 读,平时二十分钟一次。不发送你的任何信息', s.codexResets, (v) => save({ codexResets: v })),
     state.accounts.some((a) => a.billPage) && opt('账单下载到哪里', 'DeepSeek 官网导出的账单下载好会自动导入。系统的「下载」文件夹一直看着,存在别处就填上', h('input', { type: 'text', value: s.billDir, placeholder: '例如 D:\\账单', 'aria-label': '账单下载到哪里', onchange: (e) => save({ billDir: e.target.value }) }), 'tall'),
     opt('数据目录', state.dataDir, h('span')),
     opt('重启', '悬浮窗没反应或显示不对时用。几秒就好,设置和记录都不变', h('button', {
