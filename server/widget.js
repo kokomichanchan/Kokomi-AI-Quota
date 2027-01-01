@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR, HOME } from './store.js';
 import { ROOT, INSTALL, widgetPrint } from './place.js';
 import { cleanEnv, run } from './exec.js';
-import { tokens, usd, money, amountText, duration, ago, agoShort, paceOf, severityOf, mainOf, tightestOf, staleOf, logoOf, titleOf, balanceLevel, spanOf, spendText, spendCells, rateText, clock, boostText, comingText, saidText } from '../web/format.js';
+import { tokens, usd, money, amountText, duration, ago, agoShort, paceOf, severityOf, mainOf, tightestOf, staleOf, logoOf, titleOf, balanceLevel, spanOf, spendText, spendCells, rateText, clock, boostText, comingText, countOf, saidText } from '../web/format.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ICON = path.join(ROOT, 'web', 'icon.png');
@@ -145,6 +145,7 @@ function stripOf(settings, accounts) {
         line(a.activity?.busy && `${a.activity.busy} 个会话运行中`, a.activity?.waiting && `${a.activity.waiting} 个在等你回话`),
         ...cells.length ? cells.map((c) => line(`${c.label} ${c.value}`, c.sub)) : [line(a.value, a.sub)],
         cells.length > 0 && line(...a.rows.filter((r) => r.bar === null && r.value).map((r) => `${r.label} ${r.value}`)),
+        a.news && `${a.news.name} ${a.news.when}`,
         a.extra, a.note, a.when && `上次没查成,这是 ${a.when}的数据`,
       ].filter(Boolean),
     };
@@ -152,11 +153,16 @@ function stripOf(settings, accounts) {
   return { show: !!w.strip, side: w.stripSide === 'left' ? 'left' : 'right', items };
 }
 
-/** Codex 展开后最下面:预告的下一次、上一次临时重置 */
+/** 预告的下一次重置:收起、展开都框起来,悬浮窗自己一秒一秒往下数。收不到的号不框 */
+const newsOf = (r, now) => (r?.next && !r.never ? {
+  name: '预告重置', when: comingText(r.next, now), said: r.next.text ? `Tibo:${saidText(r.next)}` : '', day: '天', ...countOf(r.next),
+} : null);
+
+/** Codex 展开后最下面:上一次临时重置;收不到的号,预告也写在这里 */
 function resetRows({ last, next, never }, now) {
   const line = (label, value, sub) => ({ label, value, level: 'ok', bar: null, pace: null, sub });
   return [
-    next && line('预告重置', comingText(next, now), never ? '前几次这个号都没收到' : `Tibo:${saidText(next)}`),
+    next && never && line('预告重置', comingText(next, now), '前几次这个号都没收到'),
     line(last.banked ? '上次送重置券' : '上次临时重置', clock(last.at, now), last.got ? '这个号收到了' : last.got === false && !(next && never) ? '这个号没收到' : ''),
   ].filter(Boolean);
 }
@@ -222,7 +228,7 @@ export function widgetModel(settings, view, now = Date.now()) {
       pair,
       aside: anlas ? tight.detail || '' : '', // 收起时放在名字那一行的右边:约多少张
       extra,
-      news: a.resets?.next && !a.resets.never ? `预告重置 ${comingText(a.resets.next, now)}` : '', // 收起时单独一行,有预告才有
+      news: newsOf(a.resets, now),
       activity: a.activity || null,
       note,
       age: when ? '' : age,

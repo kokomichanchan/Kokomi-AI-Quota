@@ -604,6 +604,77 @@ function New-Table($table) {
   $grid
 }
 
+# an announced extra reset: a gold frame with a countdown that runs by itself
+$script:counts = @()
+function New-News($news, $open) {
+  $gold = '#ffc53d'
+  $back = (Get-Brush $gold).Clone()
+  $back.Opacity = 0.16
+  $frame = New-Object System.Windows.Controls.Border
+  $frame.CornerRadius = New-Object System.Windows.CornerRadius([math]::Min(6, $pal.radius))
+  $frame.BorderBrush = Get-Brush $gold
+  $frame.BorderThickness = New-Object System.Windows.Thickness(1.5)
+  $frame.Background = $back
+  $frame.Padding = New-Object System.Windows.Thickness(6, 3, 6, 4)
+  $frame.Margin = New-Object System.Windows.Thickness(0, 4, 0, 2)
+  $stack = New-Object System.Windows.Controls.StackPanel
+  $line = New-Object System.Windows.Controls.DockPanel
+
+  $chip = New-Object System.Windows.Controls.Border
+  $chip.CornerRadius = New-Object System.Windows.CornerRadius($pal.chip)
+  $chip.Background = Get-Brush $gold
+  $chip.Padding = New-Object System.Windows.Thickness(5, 1, 5, 2)
+  $chip.VerticalAlignment = 'Center'
+  $name = New-Text $news.name 'ink' 11
+  $name.Foreground = Get-Brush '#1d1300'
+  $name.FontWeight = 'SemiBold'
+  $chip.Child = $name
+  [System.Windows.Controls.DockPanel]::SetDock($chip, 'Left')
+  $null = $line.Children.Add($chip)
+  $time = New-Text '' 'ink' 14 'Bold'
+  $time.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+  $time.VerticalAlignment = 'Center'
+  [System.Windows.Controls.DockPanel]::SetDock($time, 'Right')
+  $null = $line.Children.Add($time)
+  $lead = New-Text '' 'ink' 12
+  $lead.HorizontalAlignment = 'Right'
+  $lead.VerticalAlignment = 'Center'
+  $lead.Margin = New-Object System.Windows.Thickness(6, 0, 0, 0)
+  $null = $line.Children.Add($lead)
+  $null = $stack.Children.Add($line)
+  if ($news.steps) { $script:counts += @{ news = $news; name = $name; lead = $lead; time = $time } }
+
+  $when = New-Text $news.when 'ink' 12
+  $when.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
+  $null = $stack.Children.Add($when)
+  if ($open -and $news.said) { $null = $stack.Children.Add((New-Text $news.said 'ink2' 12)) }
+  $frame.Child = $stack
+  $frame
+}
+
+# the same rules as countNow in web/format.js
+function Step-Counts {
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  foreach ($count in $script:counts) {
+    $step = @($count.news.steps | Where-Object { $_.at -gt $now })[0]
+    if ($step) {
+      $left = [TimeSpan]::FromSeconds([math]::Ceiling(($step.at - $now) / 1000))
+      $time = $left.ToString('hh\:mm\:ss')
+      if ($left.Days) { $time = "$($left.Days) $($count.news.day) $time" }
+      $count.name.Text = [string]$step.name
+      $count.lead.Text = [string]$step.lead
+      $count.time.Text = $time
+    } else {
+      $count.name.Text = [string]$count.news.end.name
+      $count.lead.Text = [string]$count.news.end.text
+      $count.time.Text = ''
+    }
+  }
+}
+$countTimer = New-Object System.Windows.Threading.DispatcherTimer
+$countTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+$countTimer.Add_Tick({ try { if ($window.IsVisible) { Step-Counts } } catch { Write-Log $_ } })
+
 $script:barColor = ''
 function New-Account($account) {
   $script:barColor = [string]$account.barColor
@@ -631,7 +702,7 @@ function New-Account($account) {
     if ($null -ne $account.bar) { $null = $stack.Children.Add((New-Bar $account.bar $account.level $account.pace 5)) }
     if ($account.sub) { $null = $stack.Children.Add((New-Text $account.sub 'ink2' 12)) }
   }
-  if (-not $open -and $account.news) { $null = $stack.Children.Add((New-Text $account.news 'ink' 12)) } # an extra reset is coming
+  if ($account.news) { $null = $stack.Children.Add((New-News $account.news $open)) } # an extra reset is coming
   $hints = @($account.note)
   if ($open) { $hints += $account.age } # how old the data is: only when opened
   foreach ($hint in @($hints | Where-Object { $_ })) {
@@ -949,11 +1020,14 @@ function Update-View($force) {
   $ui.Card.BorderBrush = $edge
   Set-Clarity
   $ui.List.Children.Clear()
+  $script:counts = @()
   $anyOpen = $false
   foreach ($account in @($m.accounts)) {
     $null = $ui.List.Children.Add((New-Account $account))
     if ($prefs.expanded[[string]$account.id]) { $anyOpen = $true }
   }
+  $countTimer.IsEnabled = $script:counts.Count -gt 0
+  Step-Counts
   $script:anyOpen = $anyOpen
   $ui.FoldMark.Data = $foldMarks[$anyOpen]
   Set-TrayText ([string]$m.tooltip)

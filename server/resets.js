@@ -1,5 +1,5 @@
 // Codex 的临时重置:OpenAI 管 Codex 的 Tibo(@thsottiaux)不定期给大家清零额度,消息只发在 X 上。
-// X 不登录读不了,这里用 tibosay.com 整理好的公开接口(它的条款写明可以给状态栏小工具用),二十分钟看一次。
+// X 不登录读不了,这里用 tibosay.com 整理好的公开接口(它的条款写明可以给状态栏小工具用),平时二十分钟看一次。
 // 请求里不带任何本机信息。它不是官方的,所以再拿自己的额度记录核对:这个号到底收到没有
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,9 +62,12 @@ export class ResetNews {
     setInterval(go, MIN).unref();
   }
 
-  /** 平时二十分钟看一次;用户点了刷新的话,五分钟内看过才不看 */
+  /** 预告的时间已经到了(或进了推测的那一段),还没听说重置 */
+  get due() { const { next } = this.news; return !!next && Date.now() > (next.due ?? next.from ?? Infinity) && Date.now() < next.until; }
+
+  /** 平时二十分钟看一次,预告的时间到了就十分钟一次;用户点了刷新的话,五分钟内看过才不看 */
   async check(byHand = false) {
-    if (!this.wanted || this.busy || Date.now() - this.askedAt < (byHand ? 5 : 20) * MIN) return;
+    if (!this.wanted || this.busy || Date.now() - this.askedAt < (byHand ? 5 : this.due ? 10 : 20) * MIN) return;
     this.busy = true;
     this.askedAt = Date.now();
     const ask = async (what) => {
@@ -119,7 +122,7 @@ export class ResetNews {
     const { until, ...coming } = next || {};
     return {
       last: { ...last[0], got: this.got(account, last[0]) },
-      next: next && now < until && !(last[0].at > next.at) ? { ...coming, ...(coming.to < now ? { from: null, to: null } : {}) } : null,
+      next: next && now < until && !(last[0].at > next.at) ? coming : null,
       never: results.filter((r) => r === false).length >= 2 && !results.includes(true), // 前几次都没收到,多半不在范围里
     };
   }
